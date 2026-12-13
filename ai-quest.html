@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AI Quest: 8 Weeks to Agentic AI</title>
+<meta name="claude:search" content="A gamified 8-week learning roadmap for using AI and Claude, from how LLMs work and prompt engineering to Claude Code, skills, hooks, subagents, MCP and agent design. Learners check off daily quests, earn XP and badges, and follow a winding trail map. Includes workflow diagrams and links to free courses. Like a skill tree or course tracker.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;800&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#EEF2EA;--card:#FFFFFF;--ink:#1E2A38;--mute:#5B6876;--line:#C9D3C4;--blue:#2F5BEA;--gold:#C99700;--moss:#3F7D4E;--soft:#DDE6F7;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141B24;--card:#1D2733;--ink:#E6ECE3;--mute:#9AA7B4;--line:#33414F;--blue:#7C9BFF;--gold:#F2C84B;--moss:#6CC28A;--soft:#25324A;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#141B24;--card:#1D2733;--ink:#E6ECE3;--mute:#9AA7B4;--line:#33414F;--blue:#7C9BFF;--gold:#F2C84B;--moss:#6CC28A;--soft:#25324A;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Atkinson Hyperlegible",system-ui,sans-serif}
+main{max-width:860px;margin:0 auto;padding:24px 18px 60px}
+h1,h2,h3{font-family:"Bricolage Grotesque",system-ui,sans-serif;line-height:1.15;margin:0}
+h1{font-size:clamp(2.2rem,7vw,3.6rem);font-weight:800;letter-spacing:-.02em}
+.sub{color:var(--mute);max-width:60ch;margin:8px 0 20px}
+.hud{background:var(--card);border:2px solid var(--line);border-radius:14px;padding:14px 16px;display:grid;gap:10px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.lvl{font-family:"Bricolage Grotesque";font-weight:800;font-size:1.3rem}
+.bar{height:14px;border-radius:7px;background:var(--soft);overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--blue),var(--gold));transition:width .5s}
+.badges{display:flex;gap:6px;font-size:1.5rem}
+.badges span{filter:grayscale(1);opacity:.35}.badges span.on{filter:none;opacity:1}
+.trail{overflow-x:auto;margin:22px 0 8px}
+.trail svg{min-width:640px;width:100%;display:block}
+.node{cursor:pointer}.node:focus-visible circle{stroke:var(--gold);stroke-width:5}
+.panel{background:var(--card);border:2px solid var(--line);border-radius:14px;padding:20px}
+.panel h2{font-size:1.7rem}.tag{color:var(--blue);font-weight:700}
+.brief{max-width:68ch}
+ul.q{list-style:none;padding:0;margin:12px 0}
+ul.q label{display:flex;gap:12px;padding:10px 0;border-top:1px solid var(--line);cursor:pointer}
+input[type=checkbox]{width:22px;height:22px;flex:none;accent-color:var(--moss);margin-top:3px}
+.xp{margin-left:auto;color:var(--gold);font-weight:700;white-space:nowrap}
+.boss{border:2px dashed var(--gold);border-radius:12px;padding:12px 14px;margin:14px 0}
+.boss h3{font-size:1.15rem}
+a{color:var(--blue)}
+.res a{display:inline-block;margin:4px 14px 0 0}
+.guide h2{font-size:1.6rem;margin:40px 0 6px}
+.guide h3{margin:22px 0 6px}
+pre.mermaid{background:var(--card);border:2px solid var(--line);border-radius:14px;padding:12px;overflow-x:auto}
+button{font:inherit;font-weight:700;border:2px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:8px 14px;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:30px;font-weight:700;opacity:0;transition:opacity .3s;pointer-events:none}
+.toast.show{opacity:1}
+.panel h3{margin:24px 0 8px;font-size:1.2rem}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}.card{background:var(--soft);border-radius:12px;padding:12px 14px;font-size:.95rem;line-height:1.5}.card b{display:block;font-family:"Bricolage Grotesque",sans-serif;font-size:1.05rem;margin-bottom:4px}pre.ex{background:var(--bg);border:2px solid var(--line);border-radius:12px;padding:14px;overflow-x:auto;font:.85rem/1.55 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap}details.k{border-top:1px solid var(--line);padding:10px 0}details.k summary{cursor:pointer;font-weight:700}details.k p{margin:8px 0 0}
+.les{border-top:3px solid var(--blue);margin-top:26px;padding-top:6px}.les h3{font-size:1.35rem!important}.les small{color:var(--mute);font-weight:400;font-size:.85rem;margin-left:8px}.les p{max-width:68ch}.dgw{overflow-x:auto;background:var(--bg);border:2px solid var(--line);border-radius:12px;padding:12px;margin:14px 0}.dgw svg{display:block;margin:0 auto;width:100%}.tk{background:var(--soft);border-left:5px solid var(--gold);padding:10px 14px;border-radius:0 10px 10px 0}.deep li{margin:8px 0}.deep span{color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>AI Quest</h1>
+<p class="sub">Eight weeks, one to two hours a day: from how LLMs actually work to building and steering your own agents with Claude Code. Tick off quests to earn XP, beat each week’s boss to earn its badge.</p>
+<section class="hud" aria-label="Your progress">
+<div class="row"><span class="lvl" id="lvl"></span><span id="xpTxt"></span></div>
+<div class="bar"><i id="bar"></i></div>
+<div class="row"><div class="badges" id="badges"></div><span id="next" style="color:var(--mute)"></span></div>
+</section>
+<div class="trail"><svg id="map" viewBox="0 0 820 190" role="list" aria-label="Weeks"></svg></div>
+<section class="panel" id="panel" aria-live="polite"></section>
+
+<section class="guide">
+<h2>Field guide</h2>
+<p class="sub">The four pictures worth keeping in your head.</p>
+<h3>1. What happens when you send a message</h3>
+<pre class="mermaid">flowchart LR
+A[System prompt + chat history + files] --> B[Tokenizer]
+B --> C{{Context window}}
+C --> D[Model predicts next token]
+D -->|sample and repeat| D
+D --> E[Reply]
+D -.tool call.-> F[Search / code / files]
+F -.result.-> C</pre>
+<h3>2. The agentic loop</h3>
+<pre class="mermaid">flowchart LR
+G[Goal] --> P[Plan] --> A[Act: use a tool] --> O[Observe result] --> Q{Done?}
+Q -->|no| P
+Q -->|yes| R[Report back]
+H([You: approve, steer, stop]) -.-> A</pre>
+<h3>3. What Claude Code loads, and when</h3>
+<pre class="mermaid">flowchart TB
+S[Session starts] --> M[CLAUDE.md: always loaded]
+S --> K[Skill names + descriptions only]
+U[Request matches a skill] --> F[Full SKILL.md loads]
+T[Big side task] --> SA[Subagent with its own context]
+X[Needs an outside system] --> MCP[MCP server tools]</pre>
+<h3>4. Where hooks fire</h3>
+<pre class="mermaid">flowchart LR
+SS[SessionStart] --> UP[UserPromptSubmit] --> PRE[PreToolUse] --> T[(Tool runs)] --> PO[PostToolUse] --> ST[Stop]
+PRE -.deny.-> B[Blocked]
+ST -->|next prompt| UP</pre>
+<p style="margin-top:30px"><button id="reset">Reset progress</button> <span id="confirm" hidden>Erase all XP? <button id="yes">Erase</button> <button id="no">Keep</button></span></p>
+</section>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+const AC="https://anthropic.skilljar.com",CC="https://code.claude.com/docs/en/";
+const W=[
+{t:"How LLMs really work",tag:"Under the hood",e:"🧠",b:"An LLM turns text into tokens, then predicts the next token again and again, sampling from probabilities (that’s why the same prompt can give different answers). Everything it can use must fit in the context window: system prompt, history, files, tool results. Pretraining gives knowledge; fine-tuning and human feedback shape behavior. Hallucinations come from producing plausible text without checking it; tools like web search reduce that.",q:["Watch Andrej Karpathy’s “Deep Dive into LLMs like ChatGPT” (first hour) on YouTube","Run one creative prompt three times and compare: that’s sampling at work","Hallucination hunt: ask about an obscure paper, then turn on web search and compare","Start AI Fluency: Framework & Foundations and write the 4Ds (Delegation, Description, Discernment, Diligence) in your own words","Give the same logic puzzle to a small fast model and a large one; note the trade-off"],boss:"Write a one-page “how a chatbot answers me” explainer with a sketch, then ask Claude to find its mistakes.",r:[["Anthropic Academy",AC],["3Blue1Brown on LLMs","https://www.3blue1brown.com/topics/neural-networks"]]},
+{t:"Prompt engineering",tag:"Prompts are specs",e:"✍️",b:"Treat a prompt like a spec for a smart colleague: task, context, examples, output format, constraints. Power tools: XML tags to separate instructions from material, few-shot examples, asking for step-by-step reasoning, roles in a system prompt, structured JSON output, and chaining a big job into smaller prompts. Test a prompt on several inputs before trusting it.",q:["Read Anthropic’s prompt engineering overview","Finish chapters 1–4 of Anthropic’s interactive prompt tutorial","Rewrite three vague prompts using all five ingredients and compare results","Get JSON that matches a schema you design, then feed it messy input to break it","Do one job as a 4-step chain (outline → draft → critique → final) vs one big prompt"],boss:"Build a prompt library: 10 prompts, each with a test input and a note on when to use it.",r:[["Prompt engineering guide","https://docs.claude.com/en/docs/build-with-claude/prompt-engineering/overview"],["Interactive tutorial","https://github.com/anthropics/prompt-eng-interactive-tutorial"]]},
+{t:"Claude as a workspace",tag:"Context engineering",e:"🗂️",b:"The skill now is giving the right context, not all of it. Projects hold standing instructions and files. Artifacts are outputs you can edit and share. Web search and Research bring citations. Memory and styles carry preferences. Skills are procedures Claude loads only when relevant. Connectors (built on MCP) let Claude read your Drive, mail or calendar.",q:["Take the Claude 101 course","Create a “Learning AI” Project with instructions and this roadmap inside","Upload a long PDF, extract dates and contradictions, then verify two answers yourself","Run a Research question and open every source to check the claims","Connect one app (Drive, Gmail or Calendar) and finish one real task with it"],boss:"Build a Project for a real part of your life and use it for three real tasks.",r:[["Claude 101",AC],["Help Center","https://support.claude.com"]]},
+{t:"AI-powered data analysis",tag:"Trust, but verify",e:"📊",b:"Claude can run code on CSV and Excel files you upload. Follow one loop: profile → clean → analyze → chart → verify → explain. The real risk is a plausible wrong number, so always reconcile row counts and totals and recompute a few values yourself.",q:["Profile a Kaggle dataset: shape, types, nulls, duplicates","Clean it with a plan Claude explains first; compare rows before and after","Ask five business questions, one chart each, and verify one number per answer","Do Kaggle’s Intro to SQL with Claude giving hints only, never answers","Get SUMIFS, XLOOKUP and a pivot for your data and explain each line back"],boss:"Ship a one-page report: three insights, one chart, one recommendation, every number checked.",r:[["Kaggle Learn","https://www.kaggle.com/learn"]]},
+{t:"Claude Code: your first agent",tag:"Hands on the keyboard",e:"🤖",b:"Claude Code is an agent that reads files, runs commands and edits your project from the terminal, an IDE, the desktop app or the web. Permission modes decide how much it can do without asking; plan mode makes it propose before touching anything. It needs a paid Claude plan.",q:["Learn the terminal basics: pwd, ls, cd, mkdir, cat","Install from the setup page, then run claude --version and claude doctor","First session: create files, approve and deny permissions, type /help","Press Shift+Tab into plan mode and review a plan before any edit","Take the Claude Code 101 course"],boss:"Have Claude Code build a one-page site about your journey, then improve it three times.",r:[["Getting started",CC+"getting-started"],["Setup",CC+"setup"]]},
+{t:"Commands, CLAUDE.md & skills",tag:"Make it yours",e:"🧩",b:"Slash commands steer the session: /init, /memory, /clear, /compact, /context, /rewind, /model, /usage, /doctor. CLAUDE.md is always loaded, so keep it to short project rules. A skill is a folder with SKILL.md: a name and description up top, instructions below. Only the description loads until it’s needed. Run it with /skill-name or let Claude pick it. ~/.claude/skills works everywhere; .claude/skills works in one project.",q:["Try every command above; check /context before and after /compact","Run /init, add three rules with /memory, test them in a new session","Try the bundled /code-review and /debug skills","Write a data-check skill and run it on your Week 4 dataset","Learn the rule: always-true fact → CLAUDE.md; repeat procedure → skill; must-always-run → hook"],boss:"Ship two skills you’ll actually reuse and refine each after three runs.",r:[["Commands",CC+"commands"],["Skills",CC+"skills"],["Cheatsheet","https://support.claude.com/en/articles/14553413"]]},
+{t:"Hooks, subagents & MCP",tag:"Automation",e:"🪝",b:"Hooks are scripts that always run at lifecycle events (see diagram 4), set in settings.json with a matcher such as Edit|Write. A PreToolUse hook can deny an action. Subagents work in their own context with their own tools; create them with /agents. MCP is the open standard for plugging outside tools into AI; add servers with claude mcp add and check them with /mcp.",q:["Read the hooks guide, add a Notification hook, confirm it in /hooks","Add a PostToolUse hook that formats files after Edit|Write","Add a PreToolUse guard that blocks edits to your raw data file, then test it","Create a reviewer subagent with /agents and run it on your report","Take Introduction to MCP and connect one server"],boss:"Automate it: a skill builds a report, a hook formats it, a reviewer subagent checks it.",r:[["Hooks guide",CC+"hooks-guide"],["Hooks reference",CC+"hooks"],["MCP","https://modelcontextprotocol.io"]]},
+{t:"Agent design & capstone",tag:"Architect mode",e:"🏆",b:"Anthropic’s agent patterns: prompt chaining, routing, parallelization, orchestrator–workers and evaluator–optimizer. Start with the simplest one that works. Main risks: prompt injection, destructive actions, data leaks. Define how you’ll measure success before you build. Next stops: the Claude API, the Agent SDK and the Claude Certified Architect exam (agentic architecture, tools & MCP, Claude Code config, prompting & structured output, context & reliability).",q:["Read “Building effective agents” and match each pattern to a real task","Try Cowork or Claude in Chrome on a low-risk task, if your plan has it","Injection lab: hide an instruction in a file, watch plan mode, add a guard","Write five test cases that grade your Week 6 skill","Sort ten tasks from your week: AI does it, AI drafts, I do it"],boss:"Capstone: a data, productivity or builder project plus a one-page “what I built and how I verified it”.",r:[["Building effective agents","https://www.anthropic.com/engineering/building-effective-agents"],["Claude Code in Action",AC]]}
+];
+const esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;");
+const X=[
+{c:[["Token","The chunk of text a model actually reads: roughly ¾ of an English word. Limits and prices are counted in tokens, not words."],["Context window","Everything the model can use right now: instructions, chat history, files, tool results. Outside it, nothing exists. Long chats dilute attention, so start fresh for a new task."],["Sampling","At each step the model scores every possible next token and sampling picks one. Temperature sets how adventurous that pick is, which is why answers vary."],["Training stages","Pretraining on huge text builds language and world knowledge. Post-training with human and AI feedback shapes it into an assistant. Knowledge stops at the training cutoff."],["Hallucination","Fluent text with no built-in truth check. Fix it by grounding: supply the source, turn on search, ask for quotes, then verify."],["Tool use","The model emits a structured request (“search for X”), the app runs it and feeds the result back. This one mechanism turns a chatbot into an agent."]],ex:`Ungrounded (invites guessing):
+  What did our Q3 report say about churn?
+
+Grounded (checkable):
+  <report>...paste text...</report>
+  Using only the report, what does it say about churn?
+  Quote the sentence you used. If it isn't there, say so.`,k:[["Why can the same prompt give different answers?","Sampling: the next token is picked from a probability distribution, not looked up."],["Why do very long chats get worse?","Important details get crowded out of the context window. Summarize, then start a new chat."]]},
+{c:[["Five ingredients","Task, context, examples, format, constraints. Missing context is the most common reason for a generic answer."],["XML tags","Wrap material in tags like <document> so the model can tell your instructions from your data. Claude handles them especially well."],["Few-shot examples","Two or three input-to-output examples teach format and tone faster than a paragraph of description."],["Reasoning first","For logic, math or analysis, ask for step-by-step reasoning before the final answer, or use a model’s extended thinking mode."],["System vs user prompt","System prompt: standing role and rules. User prompt: the task right now. In apps and the API, keep stable rules in the system prompt."],["Structured output","Ask for JSON with exact keys and show one example. Always validate it in code, because models occasionally break format."]],ex:`Weak:
+  Summarize this report.
+
+Strong:
+  You are an analyst briefing a busy manager.
+  <report>...</report>
+  Give 3 findings, 1 risk and 1 recommended action
+  as bullets. Use only the report, and quote any
+  number you cite. Say so if something is missing.`,k:[["When is few-shot better than instructions?","When the format or tone is hard to describe but easy to show."],["Why test a prompt on several inputs?","One good output can be luck. Edge cases reveal the weak spots."]]},
+{c:[["Project","A workspace with standing instructions and files. Every chat inside starts with that context."],["Artifact","An editable, shareable output (document, page, app, chart) that lives beside the chat."],["Research and web search","Claude searches and cites sources. Citations make claims checkable, not true, so open them."],["Memory vs instructions vs skill","Memory: facts about you. Project instructions: rules for one workspace. Skill: a procedure loaded only when the task needs it."],["Connector","Lets Claude read apps like Drive, Gmail or Calendar (built on MCP). Connect only what a task needs."],["Context engineering","Focused context wins: the right two files beat twenty. Name files clearly and say what each is for."]],ex:`Project instructions:
+  You are my interview coach for data analyst roles.
+  Use the job description file in this project.
+  Ask one question at a time. Grade my answer 1-5,
+  say why, then show a stronger answer.`,k:[["Project or normal chat?","A Project, when you’ll return to the same goal and want shared instructions and files."],["Skill vs project instructions?","Instructions apply to every chat in the project. A skill loads only when its task comes up."]]},
+{c:[["Profile first","Before analysis: rows, columns, types, nulls, duplicates. Surprises here explain strange results later."],["Clean with rules","Decide a rule (drop, fill, standardize), apply it, and log how many rows it touched."],["Reconcile","Totals after cleaning should match totals before, minus what you removed on purpose."],["Classic traps","Averaging averages, double counting after a join, mixing time zones or currencies, treating IDs as numbers."],["Chart for the question","Trend: line. Compare categories: bar. Relationship: scatter. One message per chart."],["Narrate","Insight, the number behind it, and the so-what for the reader."]],ex:`Profile @sales.csv. Report rows, columns, types,
+null counts and duplicate rows. Then list 5 business
+questions this data can answer. Change nothing yet.
+
+Verify before you trust:
+  [ ] Row count matches the file
+  [ ] Chart total equals table total
+  [ ] Recompute 3 values by hand`,k:[["What’s wrong with averaging group averages?","It ignores group sizes. Compute from the raw rows."],["What comes before any analysis?","Profiling the data: shape, types, nulls, duplicates."]]},
+{c:[["Agentic loop","Plan, act with a tool, observe, repeat until done (diagram 2). You approve, steer or stop."],["Permission modes","Default asks before edits and commands. Plan mode proposes only. Accept-edits trusts file changes. Use the least trust that keeps you moving."],["Working folder","Claude Code operates in the folder you launch it from. Practice in a throwaway folder."],["Where it runs","Terminal, VS Code and JetBrains, the desktop app, or the web. Same agent, different window."],["Why the terminal","It’s how programs are run. Six commands cover day one: pwd, ls, cd, mkdir, cat, clear."],["Plans and limits","Claude Code needs a paid plan and usage counts against it. /usage shows where you stand."]],ex:`$ mkdir ai-practice && cd ai-practice
+$ claude
+> Create notes.md with a 10-item checklist
+  for learning AI.
+  (Claude asks: create notes.md? You approve.)
+> Add estimated hours to each item.
+> /exit`,k:[["Why start Claude Code in a practice folder?","It can read and edit whatever is in the folder you launch it from."],["What does plan mode do?","Claude proposes steps and waits. Nothing changes until you approve."]]},
+{c:[["Slash commands","/init writes a starter CLAUDE.md. /memory edits it. /clear starts fresh. /compact summarizes to free space. /context shows usage. /rewind undoes. /model switches models."],["CLAUDE.md","Rules Claude reads every session. Keep it short: every line costs context every time."],["Skill","A folder with SKILL.md. Only its name and description load at first; the full text loads when the task matches."],["Where skills live","~/.claude/skills/<name>/ works in every project. .claude/skills/<name>/ works in one. The folder name becomes /name."],["Always vs on demand","A fact that’s always true: CLAUDE.md. A procedure you repeat: skill. Something that must happen every time: hook."],["Good descriptions","A skill’s description decides when it fires. Say what it does and when to use it."]],ex:`# CLAUDE.md
+- Raw CSVs live in /data; never edit them.
+- Write cleaned copies to /clean.
+
+# ~/.claude/skills/data-check/SKILL.md
+---
+name: data-check
+description: Check a CSV for data-quality problems.
+  Use when asked to inspect, validate or clean data.
+---
+1. Report rows, columns and types.
+2. List nulls, duplicates, invalid values.
+3. Propose fixes; change nothing until approved.`,k:[["Why keep CLAUDE.md short?","It loads every session, so every line spends context."],["What loads for a skill at session start?","Only its name and description."]]},
+{c:[["Hook","A script Claude Code runs automatically at an event. Unlike a CLAUDE.md instruction, it can’t be forgotten."],["Events","SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Notification, Stop (diagram 4)."],["Matcher","Limits a hook to certain tools, such as Edit|Write or Bash."],["PreToolUse guard","Runs before an action and can deny it. Your safety rail for protected files or risky commands."],["Subagent","A helper with its own instructions, tools and context. It does a focused job and returns a summary, keeping your main chat clean."],["MCP","An open protocol for plugging tools and data into AI. Add servers with claude mcp add and list them with /mcp. Trust a server like you’d trust an app."]],ex:`// .claude/settings.json: format after every edit
+{
+  "hooks": {
+    "PostToolUse": [{
+      "matcher": "Edit|Write",
+      "hooks": [{
+        "type": "command",
+        "command": "jq -r '.tool_input.file_path' | xargs npx prettier --write"
+      }]
+    }]
+  }
+}`,k:[["Hook or CLAUDE.md instruction?","A hook when it must happen every time. An instruction when judgment is fine."],["Why use a subagent?","Its own context keeps side work from cluttering your main conversation."]]},
+{c:[["Prompt chaining","Fixed steps, each feeding the next. Use when the task splits cleanly."],["Routing","Classify the input, then send it down a specialized path."],["Parallelization","Run independent subtasks at once, or run the same task several times and compare."],["Orchestrator–workers","A lead model decides the subtasks at runtime and delegates. For jobs whose steps aren’t known upfront."],["Evaluator–optimizer","One model produces, another critiques, and they loop until it’s good."],["Evals and safety","Write test cases before you build. Treat web pages and files as untrusted (prompt injection). Keep humans approving risky actions."]],ex:`Pick the simplest pattern that works:
+  Steps known in advance?   -> prompt chain
+  Different input types?    -> routing
+  Independent pieces?       -> parallelization
+  Steps unknown until run?  -> orchestrator-workers
+  Quality needs iteration?  -> evaluator-optimizer`,k:[["What is prompt injection?","Hidden instructions inside content an agent reads, trying to redirect it."],["Why write test cases first?","Without a definition of success you can’t tell whether changes help."]]}
+];
+function dg(n,o={}){const h=o.h,B=h?158:300,H=o.t||46,G=30,hi=o.hi||[],L=h?n.length*(B+G)-G:B,T=h?H+10:n.length*(H+G)-G+10;let s="";n.forEach((t,i)=>{const x=h?i*(B+G):0,y=h?5:i*(H+G)+5,f=hi.includes(i),a=t.split("|");s+=`<rect x="${x}" y="${y}" width="${B}" height="${H}" rx="10" fill="${f?"var(--gold)":"var(--soft)"}" stroke="var(--line)" stroke-width="2"/>`;a.forEach((l,j)=>s+=`<text x="${x+B/2}" y="${y+H/2+4+(j-(a.length-1)/2)*15}" text-anchor="middle" font-size="12.5" font-weight="${j?400:700}" fill="${f?"#1E2A38":"var(--ink)"}">${esc(l)}</text>`);if(i<n.length-1)s+=h?`<path d="M${x+B+4} ${y+H/2}h${G-10}" stroke="var(--mute)" stroke-width="2" marker-end="url(#ar)"/>`:`<path d="M${x+B/2} ${y+H+3}v${G-10}" stroke="var(--mute)" stroke-width="2" marker-end="url(#ar)"/>`});return`<div class="dgw"><svg viewBox="0 0 ${L} ${T}" style="min-width:${h?L:0}px;max-width:${h?"none":"440px"}" role="img" aria-label="${esc(o.a||"diagram")}"><defs><marker id="ar" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--mute)"/></marker></defs>${s}</svg></div>`}
+const LS={0:{l:[
+{t:"Tokens: how text becomes numbers",m:6,p:["A model never sees letters or words. It sees <b>token IDs</b>. A tokenizer (usually byte-pair encoding) starts from raw bytes and repeatedly merges the most frequent neighboring pairs until it has a vocabulary of tens of thousands of chunks. Common words become one token; rare words split into pieces (something like “un” + “believ” + “able”); numbers, code and non-English text often split into many small pieces. A rough rule for English: <b>1 token ≈ ¾ of a word</b>.","Each token ID is then looked up in a table and replaced by an <b>embedding</b>: a long list of numbers (thousands of them) that the model learned during training. Tokens with related meanings end up with similar vectors. From here on, the model only does arithmetic on vectors.","Why this matters to you: limits and prices are counted in tokens; models stumble on letter-level tasks (counting the r’s in “strawberry”) because they never see letters; and pasting long numbers, tables or code uses far more of the context window than the character count suggests."],d:dg(["Your text|Unbelievable results","Tokenizer (BPE)|splits into chunks","Token IDs|[4021] [9873] [1190] [3342]","Embeddings|one vector per token"],{h:1,hi:[1],a:"Text to tokens to embeddings"}),k:"The model works on token IDs and vectors, not words or letters. Budget your context in tokens."},
+{t:"Inside the transformer",m:9,p:["Modern LLMs are <b>decoder-only transformers</b>: a stack of identical layers (dozens to over a hundred). Your token vectors flow up through the stack, and each layer refines them. Because attention has no built-in sense of order, <b>position information</b> is added to every vector first.","<b>Self-attention</b> is the step where tokens look at each other. For each token the layer computes a <i>query</i> (“what am I looking for?”), a <i>key</i> (“what do I contain?”) and a <i>value</i> (“what do I pass on?”). Comparing a token’s query to earlier tokens’ keys gives weights, and the output is a weighted mix of their values. In “The trophy didn’t fit in the suitcase because it was too big”, attention lets “it” pull in information from “trophy”. Many <b>attention heads</b> run in parallel, each learning a different kind of relationship (grammar, reference, position, topic). A <i>causal mask</i> stops a token from looking at later tokens, which is what makes next-token prediction possible.","The <b>feed-forward network</b> then processes each token’s vector on its own. Interpretability research suggests much of the model’s stored factual knowledge lives in these blocks. Each layer <i>adds</i> its result to a running representation (a residual connection), so information accumulates rather than being overwritten.","After the last layer, the final token’s vector is converted into a score for every token in the vocabulary, and <b>softmax</b> turns the scores into probabilities. <b>Sampling</b> picks one (temperature controls how adventurous), that token is appended, and the whole process repeats. A <i>KV cache</i> stores earlier tokens’ keys and values so each new step doesn’t redo all the work. That loop is all “generation” is."],d:dg(["Token IDs","Embeddings + position","Self-attention|tokens look at earlier tokens","Feed-forward network|per-token processing, stored knowledge","Repeat for N layers|each layer adds to the vector","Output scores → softmax|probability for every token","Sample next token|append it, loop again"],{hi:[2,3],a:"Transformer layer stack"}),k:"An LLM is one loop: embed → (attend, transform) × N layers → probabilities → sample → repeat."},
+{t:"From raw model to assistant",m:8,p:["<b>Pretraining</b> trains the network to predict the next token across trillions of tokens of web pages, books and code. The result is a <i>base model</i>: a brilliant autocomplete that continues documents but doesn’t follow instructions.","<b>Post-training</b> turns it into an assistant. First, supervised fine-tuning on example conversations. Then preference training: humans (and AI feedback, as in Anthropic’s Constitutional AI) rank answers, and the model is tuned toward the helpful, honest, harmless ones. Finally, <b>reinforcement learning</b> on tasks with checkable answers (math, code) teaches multi-step reasoning. “Reasoning” models spend extra tokens thinking before they answer.","<b>Why hallucinations happen:</b> training rewards plausible continuations, and the model has no built-in lookup that says “I’m not sure.” Rare facts, recent events, citations and exact numbers are the danger zone. The fix is <b>grounding</b>: put the source in the context, or let the model use tools.","<b>Tool use</b> closes the loop. The model emits a structured request (“search: query”), your app runs it, and the result is appended to the context. Repeat that with files, code execution and other apps and you have an agent, which is where the rest of this course is heading."],d:dg(["Pretraining|trillions of tokens, predict next","Base model|autocompletes text","Post-training|fine-tuning + feedback + RL","Assistant|follows instructions, reasons","Tools + your context|search, files, code, apps"],{hi:[2],a:"Training pipeline"}),k:"Knowledge comes from pretraining, behavior from post-training, and accuracy from what you put in the context."}],v:[["3Blue1Brown: Large Language Models explained briefly","https://www.3blue1brown.com/topics/neural-networks","~8 min","The short version of Lessons 1.1 to 1.3. Watch the animated next-word prediction and the embedding space."],["3Blue1Brown Deep Learning, chapters 5–7","https://www.3blue1brown.com/topics/neural-networks","~25 min each","Transformers, attention step by step (queries, keys, values drawn out), and how feed-forward blocks may store facts. Best companion to Lesson 1.2."],["Andrej Karpathy: Intro to Large Language Models","https://www.youtube.com/@AndrejKarpathy","~1 hr","An LLM as two files (weights plus code), training as compressing the internet, scaling laws, tool use, jailbreaks and prompt injection. Watch for the “LLM as an operating system” idea."],["Andrej Karpathy: Deep Dive into LLMs like ChatGPT","https://www.youtube.com/@AndrejKarpathy","~3.5 hrs","Pretraining data, tokenization, transformer internals, inference, post-training, hallucinations, tool use and reinforcement learning. Watch the tokenization and hallucination sections first."],["Anthropic Academy: AI Fluency","https://anthropic.skilljar.com","~4 hrs","The 4D framework for working with AI. Turns Week 1 theory into habits."]]}};
+const lessons=()=>{const c=LS[cur];if(!c)return`<h3>Lessons</h3><p class="brief">The full written lessons for this week are still to come. Use the quick-reference cards and examples below.</p>`;return`<h3>Course lessons</h3>`+c.l.map((x,i)=>`<article class="les"><h3>Lesson ${cur+1}.${i+1} · ${x.t}<small>${x.m} min read</small></h3>${x.p.map(p=>`<p>${p}</p>`).join("")}${x.d}<p class="tk"><b>Key takeaway:</b> ${x.k}</p></article>`).join("")+`<h3>Go deeper: what each resource covers</h3><ul class="deep">${c.v.map(r=>`<li><a href="${r[1]}" target="_blank" rel="noopener">${r[0]}</a> <span>(${r[2]})</span><br>${r[3]}</li>`).join("")}</ul>`};
+const learn=()=>{const x=X[cur];return`<h3>1 · Learn it</h3><div class="cards">${x.c.map(c=>`<div class="card"><b>${esc(c[0])}</b>${esc(c[1])}</div>`).join("")}</div><h3>2 · See it</h3><pre class="ex">${esc(x.ex)}</pre>`};
+const chk=()=>`<h3>5 · Check yourself</h3>${X[cur].k.map(k=>`<details class="k"><summary>${esc(k[0])}</summary><p>${esc(k[1])}</p></details>`).join("")}`;
+const L=[[0,"Curious"],[200,"Prompt Crafter"],[400,"Power User"],[600,"Agent Wrangler"],[800,"AI Architect"]];
+let S={},cur=0;try{S=JSON.parse(localStorage.getItem("aiq")||"{}");cur=S.cur||0}catch(e){}
+const save=()=>{try{localStorage.setItem("aiq",JSON.stringify(S))}catch(e){}};
+const done=w=>W[w].q.every((_,i)=>S[w+"-"+i])&&S[w+"-b"];
+const xp=()=>Object.keys(S).reduce((a,k)=>a+(S[k]===true?(k.endsWith("-b")?50:10):0),0);
+const $=id=>document.getElementById(id);
+function toast(t){const e=$("toast");e.textContent=t;e.classList.add("show");setTimeout(()=>e.classList.remove("show"),1600)}
+function hud(){const x=xp(),l=L.filter(v=>x>=v[0]).pop(),n=L.find(v=>v[0]>x);
+$("lvl").textContent=l[1];$("xpTxt").textContent=x+" / 800 XP";$("bar").style.width=x/8+"%";
+$("next").textContent=n?(n[0]-x)+" XP to "+n[1]:"Quest complete";
+$("badges").innerHTML=W.map((w,i)=>`<span class="${done(i)?"on":""}" title="${w.t}">${w.e}</span>`).join("")}
+function map(){const P=W.map((_,i)=>[50+i*103,i%2?130:60]);
+let d="M"+P[0];for(let i=1;i<P.length;i++){const a=P[i-1],b=P[i];d+=` C${a[0]+50},${a[1]} ${b[0]-50},${b[1]} ${b[0]},${b[1]}`}
+$("map").innerHTML=`<path d="${d}" fill="none" stroke="var(--line)" stroke-width="6" stroke-dasharray="2 12" stroke-linecap="round"/>`+P.map((p,i)=>{const f=done(i)?"var(--moss)":i==cur?"var(--blue)":"var(--card)";
+return`<g class="node" role="listitem" tabindex="0" data-w="${i}" aria-label="Week ${i+1}: ${W[i].t}"><circle cx="${p[0]}" cy="${p[1]}" r="30" fill="${f}" stroke="${i==cur?"var(--gold)":"var(--line)"}" stroke-width="${i==cur?5:3}"/><text x="${p[0]}" y="${p[1]+8}" text-anchor="middle" font-size="24">${W[i].e}</text><text x="${p[0]}" y="${p[1]+(i%2?55:-42)}" text-anchor="middle" font-size="13" font-weight="700" fill="var(--ink)">Week ${i+1}</text></g>`}).join("");
+document.querySelectorAll(".node").forEach(n=>{const go=()=>{cur=+n.dataset.w;S.cur=cur;save();draw()};n.onclick=go;n.onkeydown=e=>{if(e.key=="Enter"||e.key==" "){e.preventDefault();go()}}})}
+function panel(){const w=W[cur],k=i=>cur+"-"+i;
+$("panel").innerHTML=`<p class="tag">Week ${cur+1} · ${w.tag}</p><h2>${w.e} ${w.t}</h2><p class="brief">${w.b}</p>${lessons()}${learn()}<h3>3 · Do it: daily quests</h3><ul class="q">${w.q.map((q,i)=>`<li><label><input type="checkbox" data-k="${k(i)}" ${S[k(i)]?"checked":""}><span>Day ${i+1}: ${q}</span><span class="xp">+10</span></label></li>`).join("")}</ul><div class="boss"><label style="display:flex;gap:12px;cursor:pointer"><input type="checkbox" data-k="${k("b")}" ${S[k("b")]?"checked":""}><span><h3>4 · Prove it: boss challenge (Day 6)</h3>${w.boss}</span><span class="xp">+50</span></label></div>${chk()}<p class="res"><b>Resources:</b> ${w.r.map(r=>`<a href="${r[1]}" target="_blank" rel="noopener">${r[0]}</a>`).join("")}</p>`;
+$("panel").querySelectorAll("input").forEach(c=>c.onchange=()=>{const was=done(cur);S[c.dataset.k]=c.checked;save();
+if(c.checked)toast(done(cur)&&!was?"Badge earned: "+w.e+" "+w.t:"+"+(c.dataset.k.endsWith("-b")?50:10)+" XP");hud();map()})}
+function draw(){hud();map();panel()}
+$("reset").onclick=()=>$("confirm").hidden=false;$("no").onclick=()=>$("confirm").hidden=true;
+$("yes").onclick=()=>{S={};cur=0;save();$("confirm").hidden=true;draw();toast("Progress erased")};
+draw();
+</script>
+</body>
+</html>

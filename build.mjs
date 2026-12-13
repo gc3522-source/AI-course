@@ -1,0 +1,29 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+const template = fs.readFileSync(path.join(__dirname, "src/template.html"), "utf8");
+const css = fs.readFileSync(path.join(__dirname, "src/styles.css"), "utf8");
+
+const jsFiles = [
+  "src/icons.js",
+  "src/data/curriculum_part1.js",
+  "src/data/curriculum_part2.js",
+  "src/data/interview_and_resources.js",
+  "src/labs.js",
+  "src/app.js"
+];
+
+const jsBundle = jsFiles
+  .map(f => `// --- ${f} ---\n` + fs.readFileSync(path.join(__dirname, f), "utf8"))
+  .join("\n\n");
+
+const outHtml = template
+  .replace("/*__INLINE_CSS__*/", () => css)
+  .replace("/*__INLINE_JS__*/", () => jsBundle);
+
+const outPath = path.join(__dirname, "index.html");
+fs.writeFileSync(outPath, outHtml, "utf8");
+console.log(`Built ${outPath} (${Buffer.byteLength(outHtml, "utf8")} bytes)`);

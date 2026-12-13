@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Applied Agentic AI &amp; Data Analytics with Claude</title>
+  <meta name="description" content="A structured, text-first interactive course on LLM mechanics, Prompt Caching, Unstructured PDF/Text Extraction, Contextual RAG, Verified SQL/Python Analytics, Causal Inference, Claude Code Skills, Hooks, MCP, and Loop Engineering.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <style>
+/*__INLINE_CSS__*/
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button type="button" class="icon-ghost-btn" id="sidebarToggleBtn" aria-label="Toggle course syllabus sidebar" title="Toggle syllabus"></button>
+      <a href="#course" class="brand-lockup" id="brandHomeLink">
+        <span class="brand-mark">CA</span>
+        <span class="brand-title">Applied Agentic AI &amp; Data Analytics</span>
+      </a>
+      <nav class="topbar-nav" aria-label="Primary sections">
+        <button type="button" class="topnav-link active" data-view="lesson">Course</button>
+        <button type="button" class="topnav-link" data-view="overview">Syllabus</button>
+        <button type="button" class="topnav-link" data-view="interview">Interview Prep</button>
+        <button type="button" class="topnav-link" data-view="reference">Templates &amp; Glossary</button>
+      </nav>
+    </div>
+
+    <div class="topbar-right">
+      <button type="button" class="search-trigger" id="openSearchBtn" aria-label="Search lessons and glossary">
+        <span id="searchIconSlot"></span>
+        <span class="search-lbl">Search</span>
+        <span class="kbd-hint">/</span>
+      </button>
+
+      <button type="button" class="progress-pill-btn" id="openProfileBtn" aria-label="View learner progress">
+        <div class="mini-bar" aria-hidden="true"><div class="mini-bar-fill" id="topBarFill" style="width:0%"></div></div>
+        <span id="topProgressTxt">0%</span>
+      </button>
+
+      <button type="button" class="icon-ghost-btn" id="themeToggleBtn" aria-label="Switch color theme" title="Switch theme"></button>
+    </div>
+    <div class="reading-hairline" id="readingHairline" aria-hidden="true"></div>
+  </header>
+
+  <div class="lms-layout" id="lmsLayout">
+    <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
+    <aside class="course-sidebar" id="courseSidebar" aria-label="Course syllabus">
+      <div class="sidebar-profile-box">
+        <div class="learner-switch-row">
+          <span class="learner-label">Active Profile</span>
+          <div class="segmented-control" role="group" aria-label="Switch learner profile">
+            <button type="button" class="seg-btn active" data-player="p1">Analyst</button>
+            <button type="button" class="seg-btn" data-player="p2">Builder</button>
+          </div>
+        </div>
+        <div class="tier-row">
+          <span class="tier-name" id="sideTierName">Foundation</span>
+          <span class="xp-meta" id="sideXpTxt">0 XP · 0/30</span>
+        </div>
+        <div class="sidebar-bar-track" role="progressbar" aria-valuemin="0" aria-valuemax="30" aria-valuenow="0" id="sideProgress">
+          <div class="sidebar-bar-fill" id="sideBarFill" style="width:0%"></div>
+        </div>
+      </div>
+      <div class="module-tree" id="sidebarTree"></div>
+    </aside>
+
+    <main class="workspace-area" id="mainWorkspace"></main>
+  </div>
+
+  <dialog class="clean-modal" id="searchModal" aria-labelledby="searchModalTitle">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <h3 id="searchModalTitle" style="font-size:1rem">Search Lessons, Workbenches &amp; Glossary</h3>
+      <button type="button" class="btn-outline" id="closeSearchBtn" style="padding:3px 9px;font-size:0.78rem">Esc</button>
+    </div>
+    <input type="search" class="search-modal-input" id="globalSearchInput" placeholder="Search topics (e.g., Contextual Retrieval, Prompt Caching, SRM, Causal, Fuzzy, Hooks, Rewind)...">
+    <div id="globalSearchResults" style="max-height:360px;overflow-y:auto;display:grid;gap:6px"></div>
+  </dialog>
+
+  <dialog class="clean-modal" id="profileModal" aria-labelledby="profileModalTitle">
+    <h3 id="profileModalTitle" style="font-size:1.15rem;margin-bottom:6px">Learner Progress &amp; Co-Op Profiles</h3>
+    <p style="font-size:0.88rem;color:var(--ink-muted);margin-bottom:14px">Two independent local profiles let both learners track completed lessons, diagnostic labs, and interview scenarios side-by-side.</p>
+    <div id="profileCardsMount" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:16px"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="button" class="btn-sage" id="exportJsonBtn">Copy Progress JSON</button>
+      <button type="button" class="btn-outline" id="toggleImportBtn">Restore JSON</button>
+      <button type="button" class="btn-outline" id="initResetBtn" style="color:var(--clay-ink);border-color:var(--clay-border)">Reset Active Profile</button>
+    </div>
+    <div id="importBox" hidden style="margin-top:12px">
+      <textarea id="importTextarea" rows="3" placeholder="Paste progress JSON..." style="width:100%;padding:8px;border:1px solid var(--border-strong);border-radius:6px;background:var(--bg-canvas);color:var(--ink-heading)"></textarea>
+      <button type="button" class="btn-sage" id="applyImportBtn" style="margin-top:6px">Apply Snapshot</button>
+    </div>
+    <div id="resetConfirmBox" hidden style="margin-top:12px;padding:12px;border-radius:6px;background:var(--clay-soft);border:1px solid var(--clay-border)">
+      <p style="margin:0 0 8px;font-size:0.88rem;font-weight:600;color:var(--clay-ink)">Clear all completed lessons and labs for the active profile?</p>
+      <button type="button" class="btn-clay" id="confirmResetBtn">Confirm Reset</button>
+      <button type="button" class="btn-outline" id="cancelResetBtn">Cancel</button>
+    </div>
+    <div style="text-align:right;margin-top:16px">
+      <button type="button" class="btn-outline" id="closeProfileBtn">Close</button>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+/*__INLINE_JS__*/
+  </script>
+</body>
+</html>
