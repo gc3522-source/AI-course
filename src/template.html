@@ -40,7 +40,14 @@
         <span id="topProgressTxt">0%</span>
       </button>
 
-      <button type="button" class="icon-ghost-btn" id="themeToggleBtn" aria-label="Switch color theme" title="Switch theme"></button>
+      <div class="palette-switcher" role="group" aria-label="Color gradient theme" title="Switch light gradient palette">
+        <button type="button" class="palette-dot active" data-palette="sunset" aria-label="Sunset Glow (White and Orange)" title="Sunset Glow (White & Orange)"></button>
+        <button type="button" class="palette-dot" data-palette="blossom" aria-label="Peach and Lavender" title="Peach & Lavender"></button>
+        <button type="button" class="palette-dot" data-palette="sky" aria-label="Nordic Sky" title="Nordic Sky"></button>
+        <button type="button" class="palette-dot" data-palette="sage" aria-label="Sage and Linen" title="Sage & Linen"></button>
+      </div>
+
+      <button type="button" class="icon-ghost-btn" id="themeToggleBtn" aria-label="Switch light or dark mode" title="Toggle dark mode"></button>
     </div>
     <div class="reading-hairline" id="readingHairline" aria-hidden="true"></div>
   </header>

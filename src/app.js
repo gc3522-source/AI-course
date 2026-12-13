@@ -34,7 +34,8 @@ function createDefaultState() {
     openModules: { m1: true },
     sidebarCollapsed: false,
     lens: "all",
-    theme: "auto",
+    theme: "light",
+    palette: "sunset",
     completedLessons: {},
     completedLabs: {},
     completedChecks: {},
@@ -240,12 +241,19 @@ function syncThemeUI() {
   } else {
     root.removeAttribute("data-theme");
   }
+  const pal = STATE.palette || "sunset";
+  root.setAttribute("data-palette", pal);
+  document.querySelectorAll(".palette-dot").forEach(dot => {
+    const isAct = dot.dataset.palette === pal;
+    dot.classList.toggle("active", isAct);
+    dot.setAttribute("aria-pressed", String(isAct));
+  });
   const btn = document.getElementById("themeToggleBtn");
   if (btn) {
     const isDark = STATE.theme === "dark" ||
       (STATE.theme === "auto" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches);
     btn.innerHTML = isDark ? ICONS.sun : ICONS.moon;
-    btn.title = `Theme: ${STATE.theme} (click to cycle)`;
+    btn.title = isDark ? "Switch to light glow mode" : "Switch to dark mode";
   }
 }
 
@@ -1055,12 +1063,30 @@ document.querySelectorAll("[data-player]").forEach(btn => {
 });
 
 document.getElementById("themeToggleBtn").onclick = () => {
-  const cycle = ["auto", "dark", "light"];
-  STATE.theme = cycle[(cycle.indexOf(STATE.theme) + 1) % cycle.length];
+  const isDark = STATE.theme === "dark" ||
+    (STATE.theme === "auto" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  STATE.theme = isDark ? "light" : "dark";
   persistState();
   syncThemeUI();
-  notify(`Theme set to ${STATE.theme}`);
+  notify(STATE.theme === "dark" ? "Dark mode enabled" : "Light glow mode enabled");
 };
+
+const PALETTE_LABELS = {
+  sunset: "Sunset Glow (White & Orange)",
+  blossom: "Peach & Lavender",
+  sky: "Nordic Sky",
+  sage: "Sage & Linen"
+};
+
+document.querySelectorAll(".palette-dot").forEach(dot => {
+  dot.onclick = () => {
+    STATE.palette = dot.dataset.palette || "sunset";
+    if (STATE.theme === "dark") STATE.theme = "light";
+    persistState();
+    syncThemeUI();
+    notify(`Palette: ${PALETTE_LABELS[STATE.palette] || STATE.palette}`);
+  };
+});
 
 /* Search Modal */
 const searchModal = document.getElementById("searchModal");
@@ -1174,8 +1200,10 @@ document.getElementById("cancelResetBtn").onclick = () => {
 };
 document.getElementById("confirmResetBtn").onclick = () => {
   const th = STATE.theme;
+  const pal = STATE.palette;
   STATE = createDefaultState();
   STATE.theme = th;
+  STATE.palette = pal;
   persistState();
   renderProfileComparison();
   renderAll();
