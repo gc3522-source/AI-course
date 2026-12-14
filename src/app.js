@@ -97,11 +97,16 @@ function loadStateFor(pid) {
 
 let STATE = loadStateFor(CURRENT_PLAYER);
 
+const DEFAULT_SHARED_ROOM = "claude-ai-duo";
+
 function loadRoomState() {
-  let base = { roomCode: "", players: { p1: null, p2: null }, lastSyncAt: 0, syncStatus: "local" };
+  let base = { roomCode: DEFAULT_SHARED_ROOM, players: { p1: null, p2: null }, lastSyncAt: 0, syncStatus: "syncing" };
   try {
     const raw = localStorage.getItem(ROOM_STORAGE_KEY);
-    if (raw) base = { ...base, ...JSON.parse(raw) };
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      base = { ...base, ...parsed, roomCode: parsed.roomCode || DEFAULT_SHARED_ROOM };
+    }
   } catch (_) {}
   try {
     if (typeof window !== "undefined" && window.location && window.location.search) {
@@ -1033,7 +1038,7 @@ function renderAccountabilityInner() {
   const pCoursePct = Math.round(((partnerSnap.completedLessonsCount || 0) / FLAT_LESSONS.length) * 100);
   const partnerStatusTxt = partnerIsLiveRemote
     ? `Synced ${formatRelativeAgo(partnerSnap.updatedAt)} · Lesson ${escHtml(partnerSnap.currentLesson || "1.1")}`
-    : (ROOM.roomCode ? `Waiting for friend to join "${escHtml(ROOM.roomCode)}"` : "Connect a Study Room below to check your friend's live progress.");
+    : `Waiting for your friend to open the site as "${otherPid === "p1" ? "Analyst" : "Builder"}" — their progress will appear here automatically.`;
 
   const goalPresets = [15, 20, 30, 45, 60];
 
@@ -1115,30 +1120,27 @@ function renderAccountabilityInner() {
               <span class="section-eyebrow">Friend Accountability Check-In</span>
               <h2 class="acc-card-h">${escHtml(partnerSnap.displayName)}'s Progress</h2>
             </div>
-            <span class="tag-subtle ${ROOM.roomCode && ROOM.syncStatus === "synced" ? "ok" : "slate"}">
-              ${ROOM.roomCode ? (ROOM.syncStatus === "synced" ? "Live Sync On" : ROOM.syncStatus === "error" ? "Offline Cache" : "Connecting...") : "Local Only"}
+            <span class="tag-subtle ${ROOM.syncStatus === "synced" ? "ok" : "slate"}">
+              ${ROOM.syncStatus === "synced" ? "Live Cloud Sync" : ROOM.syncStatus === "error" ? "Reconnecting..." : "Syncing..."}
             </span>
           </div>
 
           <div class="coop-room-bar">
-            ${ROOM.roomCode ? `
-              <div class="coop-room-connected">
-                <div class="coop-room-info">
-                  <span>Room: <code>${escHtml(ROOM.roomCode)}</code></span>
-                  <span class="coop-room-sub">You are <strong>${escHtml(selfSnap.displayName)}</strong> (${CURRENT_PLAYER === "p1" ? "Analyst" : "Builder"})</span>
-                </div>
-                <div class="coop-room-btns">
-                  <button type="button" class="btn-outline" id="copyRoomLinkBtn" style="padding:5px 10px;font-size:0.76rem">${ICONS.copy} Invite Link</button>
-                  <button type="button" class="btn-outline" id="syncNowBtn" style="padding:5px 10px;font-size:0.76rem">Refresh</button>
-                  <button type="button" class="btn-outline" id="leaveRoomBtn" style="padding:5px 9px;font-size:0.75rem;color:var(--clay-ink)">Leave</button>
-                </div>
-              </div>` : `
-              <form class="coop-room-form" id="joinRoomForm">
-                <input type="text" id="selfNameInput" class="coop-input" value="${escAttr(selfSnap.displayName)}" placeholder="Your name" maxlength="28" aria-label="Your display name">
-                <input type="text" id="roomCodeInput" class="coop-input" placeholder="Shared room code (e.g. claude-duo)" minlength="4" maxlength="48" aria-label="Shared study room code">
-                <button type="submit" class="btn-sage" style="padding:8px 14px;font-size:0.8rem">Connect Live</button>
-              </form>
-              <div class="coop-room-hint">Enter the same room code on both laptops (pick <strong>Analyst</strong> on one and <strong>Builder</strong> on the other). Your friend's progress stays hidden until you click <strong>Check Friend's Progress</strong>.</div>`}
+            <div class="coop-room-connected">
+              <div class="coop-room-info">
+                <span>Cloud Room: <code>${escHtml(ROOM.roomCode)}</code></span>
+                <span class="coop-room-sub">You are <strong>${escHtml(selfSnap.displayName)}</strong> (${CURRENT_PLAYER === "p1" ? "Analyst" : "Builder"}) · Pick the other track on your friend's device</span>
+              </div>
+              <div class="coop-room-btns">
+                <button type="button" class="btn-outline" id="copyRoomLinkBtn" style="padding:5px 10px;font-size:0.76rem">${ICONS.copy} Invite Link</button>
+                <button type="button" class="btn-outline" id="syncNowBtn" style="padding:5px 10px;font-size:0.76rem">Refresh Now</button>
+              </div>
+            </div>
+            <form class="coop-room-form" id="joinRoomForm" style="margin-top:10px">
+              <input type="text" id="selfNameInput" class="coop-input" value="${escAttr(selfSnap.displayName)}" placeholder="Your display name" maxlength="28" aria-label="Your display name">
+              <input type="text" id="roomCodeInput" class="coop-input" value="${escAttr(ROOM.roomCode)}" placeholder="Room code" minlength="4" maxlength="48" aria-label="Shared study room code">
+              <button type="submit" class="btn-sage" style="padding:8px 14px;font-size:0.8rem">Save &amp; Sync</button>
+            </form>
           </div>
 
           <div class="coop-person-card is-friend">
