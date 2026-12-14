@@ -46,6 +46,7 @@ function createDefaultState(pid = "p1") {
     dailySeconds: {},
     moduleSeconds: {},
     timerPaused: false,
+    showPartnerPanel: false,
     completedLessons: {},
     completedLabs: {},
     completedChecks: {},
@@ -986,11 +987,13 @@ function renderAccountabilityInner() {
   const remotePartner = ROOM.roomCode && ROOM.players ? ROOM.players[otherPid] : null;
   const partnerSnap = remotePartner || buildLocalSnapshot(otherPid, loadStateFor(otherPid));
   const partnerIsLiveRemote = !!remotePartner;
+  const showPartner = !!STATE.showPartnerPanel;
 
   const todaySec = Number((STATE.dailySeconds || {})[todayK] || 0);
   const goalMin = selfSnap.dailyGoalMin;
   const goalSec = goalMin * 60;
   const todayPct = Math.min(100, Math.round((todaySec / goalSec) * 100));
+  const selfCoursePct = Math.round(((selfSnap.completedLessonsCount || 0) / FLAT_LESSONS.length) * 100);
 
   const last14 = [];
   const now = new Date();
@@ -1024,65 +1027,40 @@ function renderAccountabilityInner() {
     .sort((a, b) => b.sec - a.sec || b.done - a.done)
     .slice(0, 4);
 
-  const renderCoopCard = (snap, isMe, isLive) => {
-    const pTodaySec = Number((snap.dailySeconds || {})[todayK] || 0);
-    const pGoalMin = Math.max(5, Number(snap.dailyGoalMin) || 25);
-    const pTimePct = Math.min(100, Math.round((pTodaySec / (pGoalMin * 60)) * 100));
-    const pCoursePct = Math.round(((snap.completedLessonsCount || 0) / FLAT_LESSONS.length) * 100);
-    const statusTxt = isMe
-      ? (STATE.timerPaused ? "Timer paused" : "Studying right now")
-      : isLive
-        ? `Synced ${formatRelativeAgo(snap.updatedAt)} · Lesson ${escHtml(snap.currentLesson || "1.1")}`
-        : (ROOM.roomCode ? `Waiting for friend to join "${escHtml(ROOM.roomCode)}"` : "Local profile — connect a Study Room to sync across devices");
-
-    return `
-      <div class="coop-person-card ${isMe ? "is-me" : "is-friend"}">
-        <div class="coop-person-head">
-          <div>
-            <div class="coop-name-row">
-              <strong>${escHtml(snap.displayName)}</strong>
-              <span class="tag-subtle ${isMe ? "sage" : (isLive ? "ok" : "")}">${isMe ? "You" : (isLive ? "Friend · Live" : "Partner Slot")}</span>
-            </div>
-            <div class="coop-status-line">${statusTxt}</div>
-          </div>
-          <div class="coop-streak-chip">
-            <span class="coop-streak-num">${snap.streakDays || 0}d</span>
-            <span class="coop-streak-lbl">Streak</span>
-          </div>
-        </div>
-
-        <div class="coop-metric-row">
-          <div class="coop-metric-lbl">
-            <span>Course Progress (${snap.completedModulesCount || 0}/10 Modules · ${snap.completedLessonsCount || 0}/30 Lessons)</span>
-            <strong>${pCoursePct}%</strong>
-          </div>
-          <div class="coop-bar-track"><div class="coop-bar-fill course" style="width:${pCoursePct}%"></div></div>
-        </div>
-
-        <div class="coop-metric-row">
-          <div class="coop-metric-lbl">
-            <span>Today's Study Time (${formatStudyTime(pTodaySec)} / ${pGoalMin}m goal)</span>
-            <strong>${pTimePct}%</strong>
-          </div>
-          <div class="coop-bar-track"><div class="coop-bar-fill ${pTimePct >= 100 ? "goal-hit" : "daily"}" style="width:${pTimePct}%"></div></div>
-        </div>
-      </div>`;
-  };
+  const pTodaySec = Number((partnerSnap.dailySeconds || {})[todayK] || 0);
+  const pGoalMin = Math.max(5, Number(partnerSnap.dailyGoalMin) || 25);
+  const pTimePct = Math.min(100, Math.round((pTodaySec / (pGoalMin * 60)) * 100));
+  const pCoursePct = Math.round(((partnerSnap.completedLessonsCount || 0) / FLAT_LESSONS.length) * 100);
+  const partnerStatusTxt = partnerIsLiveRemote
+    ? `Synced ${formatRelativeAgo(partnerSnap.updatedAt)} · Lesson ${escHtml(partnerSnap.currentLesson || "1.1")}`
+    : (ROOM.roomCode ? `Waiting for friend to join "${escHtml(ROOM.roomCode)}"` : "Connect a Study Room below to check your friend's live progress.");
 
   const goalPresets = [15, 20, 30, 45, 60];
 
   return `
-    <div class="accountability-grid">
+    <div class="accountability-grid ${showPartner ? "with-partner" : "solo-focus"}">
       <div class="acc-card">
         <div class="acc-card-head">
           <div>
-            <span class="section-eyebrow">Daily Accountability Logger</span>
+            <span class="section-eyebrow">Your Daily Accountability</span>
             <h2 class="acc-card-h">Today: ${formatStudyTime(todaySec)} <span class="acc-goal-dim">/ ${goalMin}m goal</span></h2>
           </div>
           <div class="acc-head-badges">
             <span class="tag-subtle ${todayPct >= 100 ? "ok" : "sage"}">${todayPct}% of goal</span>
             <span class="tag-subtle">${selfSnap.streakDays}d Streak</span>
+            <button type="button" class="btn-outline partner-toggle-btn ${showPartner ? "active" : ""}" id="togglePartnerPanelBtn" aria-expanded="${showPartner}">
+              ${ROOM.roomCode ? `<span class="partner-live-dot" aria-hidden="true"></span>` : ""}
+              <span>${showPartner ? "Hide Friend's Progress" : "Check Friend's Progress"}</span>
+            </button>
           </div>
+        </div>
+
+        <div class="coop-metric-row">
+          <div class="coop-metric-lbl">
+            <span>Your Course Progress (${selfSnap.completedModulesCount}/10 Modules · ${selfSnap.completedLessonsCount}/30 Lessons)</span>
+            <strong>${selfCoursePct}%</strong>
+          </div>
+          <div class="coop-bar-track"><div class="coop-bar-fill course" style="width:${selfCoursePct}%"></div></div>
         </div>
 
         <div class="acc-goal-editor">
@@ -1130,48 +1108,94 @@ function renderAccountabilityInner() {
           <div class="acc-mod-empty">Open any lesson to start logging per-module active study time automatically.</div>`}
       </div>
 
-      <div class="acc-card">
-        <div class="acc-card-head">
-          <div>
-            <span class="section-eyebrow">Live Co-Op Accountability</span>
-            <h2 class="acc-card-h">You vs. Your Study Partner</h2>
+      ${showPartner ? `
+        <div class="acc-card partner-drawer-card">
+          <div class="acc-card-head">
+            <div>
+              <span class="section-eyebrow">Friend Accountability Check-In</span>
+              <h2 class="acc-card-h">${escHtml(partnerSnap.displayName)}'s Progress</h2>
+            </div>
+            <span class="tag-subtle ${ROOM.roomCode && ROOM.syncStatus === "synced" ? "ok" : "slate"}">
+              ${ROOM.roomCode ? (ROOM.syncStatus === "synced" ? "Live Sync On" : ROOM.syncStatus === "error" ? "Offline Cache" : "Connecting...") : "Local Only"}
+            </span>
           </div>
-          <span class="tag-subtle ${ROOM.roomCode && ROOM.syncStatus === "synced" ? "ok" : "slate"}">
-            ${ROOM.roomCode ? (ROOM.syncStatus === "synced" ? "Live Sync On" : ROOM.syncStatus === "error" ? "Offline Cache" : "Connecting...") : "Local Only"}
-          </span>
-        </div>
 
-        <div class="coop-room-bar">
-          ${ROOM.roomCode ? `
-            <div class="coop-room-connected">
-              <div class="coop-room-info">
-                <span>Room: <code>${escHtml(ROOM.roomCode)}</code></span>
-                <span class="coop-room-sub">As <strong>${escHtml(selfSnap.displayName)}</strong> (${CURRENT_PLAYER === "p1" ? "Analyst" : "Builder"})</span>
-              </div>
-              <div class="coop-room-btns">
-                <button type="button" class="btn-outline" id="copyRoomLinkBtn" style="padding:5px 10px;font-size:0.76rem">${ICONS.copy} Invite Link</button>
-                <button type="button" class="btn-outline" id="syncNowBtn" style="padding:5px 10px;font-size:0.76rem">Sync Now</button>
-                <button type="button" class="btn-outline" id="leaveRoomBtn" style="padding:5px 9px;font-size:0.75rem;color:var(--clay-ink)">Leave</button>
-              </div>
-            </div>` : `
-            <form class="coop-room-form" id="joinRoomForm">
-              <input type="text" id="selfNameInput" class="coop-input" value="${escAttr(selfSnap.displayName)}" placeholder="Your name" maxlength="28" aria-label="Your display name">
-              <input type="text" id="roomCodeInput" class="coop-input" placeholder="Shared room code (e.g. claude-duo)" minlength="4" maxlength="48" aria-label="Shared study room code">
-              <button type="submit" class="btn-sage" style="padding:8px 14px;font-size:0.8rem">Connect Live</button>
-            </form>
-            <div class="coop-room-hint">Enter the same room code on both laptops (pick <strong>Analyst</strong> on one and <strong>Builder</strong> on the other) to see each other's live progress &amp; daily time.</div>`}
-        </div>
+          <div class="coop-room-bar">
+            ${ROOM.roomCode ? `
+              <div class="coop-room-connected">
+                <div class="coop-room-info">
+                  <span>Room: <code>${escHtml(ROOM.roomCode)}</code></span>
+                  <span class="coop-room-sub">You are <strong>${escHtml(selfSnap.displayName)}</strong> (${CURRENT_PLAYER === "p1" ? "Analyst" : "Builder"})</span>
+                </div>
+                <div class="coop-room-btns">
+                  <button type="button" class="btn-outline" id="copyRoomLinkBtn" style="padding:5px 10px;font-size:0.76rem">${ICONS.copy} Invite Link</button>
+                  <button type="button" class="btn-outline" id="syncNowBtn" style="padding:5px 10px;font-size:0.76rem">Refresh</button>
+                  <button type="button" class="btn-outline" id="leaveRoomBtn" style="padding:5px 9px;font-size:0.75rem;color:var(--clay-ink)">Leave</button>
+                </div>
+              </div>` : `
+              <form class="coop-room-form" id="joinRoomForm">
+                <input type="text" id="selfNameInput" class="coop-input" value="${escAttr(selfSnap.displayName)}" placeholder="Your name" maxlength="28" aria-label="Your display name">
+                <input type="text" id="roomCodeInput" class="coop-input" placeholder="Shared room code (e.g. claude-duo)" minlength="4" maxlength="48" aria-label="Shared study room code">
+                <button type="submit" class="btn-sage" style="padding:8px 14px;font-size:0.8rem">Connect Live</button>
+              </form>
+              <div class="coop-room-hint">Enter the same room code on both laptops (pick <strong>Analyst</strong> on one and <strong>Builder</strong> on the other). Your friend's progress stays hidden until you click <strong>Check Friend's Progress</strong>.</div>`}
+          </div>
 
-        <div class="coop-cards-stack">
-          ${renderCoopCard(selfSnap, true, true)}
-          ${renderCoopCard(partnerSnap, false, partnerIsLiveRemote)}
-        </div>
-      </div>
+          <div class="coop-person-card is-friend">
+            <div class="coop-person-head">
+              <div>
+                <div class="coop-name-row">
+                  <strong>${escHtml(partnerSnap.displayName)}</strong>
+                  <span class="tag-subtle ${partnerIsLiveRemote ? "ok" : ""}">${partnerIsLiveRemote ? "Friend · Live" : "Partner Slot"}</span>
+                </div>
+                <div class="coop-status-line">${partnerStatusTxt}</div>
+              </div>
+              <div class="coop-streak-chip">
+                <span class="coop-streak-num">${partnerSnap.streakDays || 0}d</span>
+                <span class="coop-streak-lbl">Streak</span>
+              </div>
+            </div>
+
+            <div class="coop-metric-row">
+              <div class="coop-metric-lbl">
+                <span>Course Progress (${partnerSnap.completedModulesCount || 0}/10 Modules · ${partnerSnap.completedLessonsCount || 0}/30 Lessons)</span>
+                <strong>${pCoursePct}%</strong>
+              </div>
+              <div class="coop-bar-track"><div class="coop-bar-fill course" style="width:${pCoursePct}%"></div></div>
+            </div>
+
+            <div class="coop-metric-row">
+              <div class="coop-metric-lbl">
+                <span>Today's Study Time (${formatStudyTime(pTodaySec)} / ${pGoalMin}m goal)</span>
+                <strong>${pTimePct}%</strong>
+              </div>
+              <div class="coop-bar-track"><div class="coop-bar-fill ${pTimePct >= 100 ? "goal-hit" : "daily"}" style="width:${pTimePct}%"></div></div>
+            </div>
+
+            <div class="partner-extra-pills">
+              <span><strong>${partnerSnap.completedLabsCount || 0}</strong>/10 Labs</span>
+              <span><strong>${partnerSnap.completedInterviewsCount || 0}</strong>/20 Cases</span>
+              <span><strong>${partnerSnap.xp || 0}</strong> XP · ${escHtml(partnerSnap.tier || "Foundation")}</span>
+            </div>
+          </div>
+        </div>` : ""}
     </div>`;
 }
 
 function bindAccountabilityEvents(root) {
   if (!root) return;
+  const toggleBtn = root.querySelector("#togglePartnerPanelBtn");
+  if (toggleBtn) {
+    toggleBtn.onclick = () => {
+      STATE.showPartnerPanel = !STATE.showPartnerPanel;
+      persistState();
+      root.innerHTML = renderAccountabilityInner();
+      bindAccountabilityEvents(root);
+      if (STATE.showPartnerPanel && ROOM.roomCode) {
+        syncWithCloud(true, true);
+      }
+    };
+  }
   const setGoal = mins => {
     const clean = Math.max(5, Math.min(240, Math.floor(Number(mins) || 25)));
     STATE.dailyGoalMin = clean;
