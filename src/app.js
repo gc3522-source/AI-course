@@ -18,6 +18,7 @@ const MASTERY_TIERS = [
 
 const ACTIVE_PLAYER_KEY = "ca_lms_active_player_v3";
 const STATE_KEY_PREFIX = "ca_lms_state_v3_";
+const ROOM_STORAGE_KEY = "ca_lms_room_sync_v1";
 
 let COPY_STORE = [];
 function resetCopyStore() { COPY_STORE = []; }
@@ -27,7 +28,7 @@ function regCopy(str) {
   return id;
 }
 
-function createDefaultState() {
+function createDefaultState(pid = "p1") {
   return {
     view: "overview",
     lessonKey: "1.1",
@@ -40,6 +41,11 @@ function createDefaultState() {
     phaseFilter: "all",
     ivMode: "deck",
     ivCardIdx: 0,
+    displayName: pid === "p2" ? "Builder" : "Analyst",
+    dailyGoalMin: 25,
+    dailySeconds: {},
+    moduleSeconds: {},
+    timerPaused: false,
     completedLessons: {},
     completedLabs: {},
     completedChecks: {},
@@ -69,8 +75,12 @@ function loadStateFor(pid) {
     if (raw) {
       const parsed = JSON.parse(raw);
       return {
-        ...createDefaultState(),
+        ...createDefaultState(pid),
         ...parsed,
+        displayName: parsed.displayName || (pid === "p2" ? "Builder" : "Analyst"),
+        dailyGoalMin: Math.max(5, Math.min(240, Math.floor(Number(parsed.dailyGoalMin) || 25))),
+        dailySeconds: parsed.dailySeconds || {},
+        moduleSeconds: parsed.moduleSeconds || {},
         openModules: parsed.openModules || { m1: true },
         completedLessons: parsed.completedLessons || {},
         completedLabs: parsed.completedLabs || {},
@@ -81,10 +91,188 @@ function loadStateFor(pid) {
       };
     }
   } catch (_) {}
-  return createDefaultState();
+  return createDefaultState(pid);
 }
 
 let STATE = loadStateFor(CURRENT_PLAYER);
+
+function loadRoomState() {
+  let base = { roomCode: "", players: { p1: null, p2: null }, lastSyncAt: 0, syncStatus: "local" };
+  try {
+    const raw = localStorage.getItem(ROOM_STORAGE_KEY);
+    if (raw) base = { ...base, ...JSON.parse(raw) };
+  } catch (_) {}
+  try {
+    if (typeof window !== "undefined" && window.location && window.location.search) {
+      const params = new URLSearchParams(window.location.search);
+      const urlRoom = String(params.get("room") || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+      if (urlRoom.length >= 4 && urlRoom.length <= 48 && urlRoom !== base.roomCode) {
+        base.roomCode = urlRoom;
+        base.players = { p1: null, p2: null };
+        base.lastSyncAt = 0;
+        localStorage.setItem(ROOM_STORAGE_KEY, JSON.stringify(base));
+      }
+    }
+  } catch (_) {}
+  return base;
+}
+
+let ROOM = loadRoomState();
+
+function persistRoomState() {
+  try {
+    localStorage.setItem(ROOM_STORAGE_KEY, JSON.stringify({
+      roomCode: ROOM.roomCode || "",
+      players: ROOM.players || { p1: null, p2: null },
+      lastSyncAt: ROOM.lastSyncAt || 0,
+      syncStatus: ROOM.syncStatus || "local"
+    }));
+  } catch (_) {}
+}
+
+function getLocalDateKey(d = new Date()) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function formatStudyTime(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  const remM = m % 60;
+  return remM > 0 ? `${h}h ${remM}m` : `${h}h`;
+}
+
+function formatRelativeAgo(ts) {
+  if (!ts) return "Not synced yet";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return "Just now";
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
+}
+
+function computeStreakDays(dailySeconds) {
+  const map = dailySeconds || {};
+  const today = new Date();
+  let streak = 0;
+  for (let i = 0; i < 365; i++) {
+    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
+    const k = getLocalDateKey(d);
+    const sec = Number(map[k] || 0);
+    if (sec >= 60) {
+      streak++;
+    } else if (i === 0) {
+      continue;
+    } else {
+      break;
+    }
+  }
+  return streak;
+}
+
+function countCompletedModules(st) {
+  return COURSE_MODULES.filter(mod => mod.lessons.every(l => !!(st.completedLessons && st.completedLessons[l.id]))).length;
+}
+
+function buildLocalSnapshot(pid, st) {
+  const xp = calculateXP(st);
+  const curEntry = FLAT_LESSONS.find(x => x.key === st.lessonKey) || FLAT_LESSONS[0];
+  return {
+    player: pid,
+    displayName: st.displayName || (pid === "p2" ? "Builder" : "Analyst"),
+    dailyGoalMin: Math.max(5, Math.min(240, Math.floor(Number(st.dailyGoalMin) || 25))),
+    dailySeconds: st.dailySeconds || {},
+    moduleSeconds: st.moduleSeconds || {},
+    completedLessonsCount: FLAT_LESSONS.filter(x => st.completedLessons && st.completedLessons[x.key]).length,
+    completedModulesCount: countCompletedModules(st),
+    completedLabsCount: Object.keys(st.completedLabs || {}).filter(k => st.completedLabs[k]).length,
+    completedInterviewsCount: Object.keys(st.completedInterviews || {}).filter(k => st.completedInterviews[k]).length,
+    xp,
+    tier: getTierName(xp),
+    streakDays: computeStreakDays(st.dailySeconds),
+    currentLesson: curEntry ? curEntry.key : "1.1",
+    currentLessonTitle: curEntry ? curEntry.les.title : "",
+    isStudyingNow: !st.timerPaused,
+    updatedAt: Date.now()
+  };
+}
+
+let SYNC_IN_FLIGHT = false;
+async function syncWithCloud(pushSelf = true, quiet = true) {
+  if (!ROOM.roomCode || typeof fetch !== "function" || SYNC_IN_FLIGHT) return false;
+  SYNC_IN_FLIGHT = true;
+  ROOM.syncStatus = "syncing";
+  try {
+    let resp;
+    if (pushSelf) {
+      resp = await fetch("/api/sync", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          room: ROOM.roomCode,
+          player: CURRENT_PLAYER,
+          snapshot: buildLocalSnapshot(CURRENT_PLAYER, STATE)
+        })
+      });
+    } else {
+      resp = await fetch(`/api/sync?room=${encodeURIComponent(ROOM.roomCode)}`, { cache: "no-store" });
+    }
+    const data = await resp.json();
+    if (!resp.ok || !data || !data.ok) throw new Error(data?.error || "Sync failed");
+    ROOM.players = data.players || { p1: null, p2: null };
+    ROOM.lastSyncAt = Date.now();
+    ROOM.syncStatus = "synced";
+    persistRoomState();
+    if (STATE.view === "overview") {
+      const mount = document.getElementById("accountabilityMount");
+      if (mount) {
+        mount.innerHTML = renderAccountabilityInner();
+        bindAccountabilityEvents(mount);
+      }
+    }
+    if (!quiet) notify(`Synced with room "${ROOM.roomCode}"`);
+    return true;
+  } catch (err) {
+    ROOM.syncStatus = "error";
+    persistRoomState();
+    if (!quiet) notify("Cloud sync failed — saved locally");
+    return false;
+  } finally {
+    SYNC_IN_FLIGHT = false;
+  }
+}
+
+let LAST_ACTIVITY_AT = Date.now();
+function isTimerActivelyCounting() {
+  if (STATE.timerPaused) return false;
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") return false;
+  return (Date.now() - LAST_ACTIVITY_AT) < 120000;
+}
+
+function updateTimerPill() {
+  const txt = document.getElementById("studyTimerTxt");
+  const dot = document.getElementById("studyTimerDot");
+  const btn = document.getElementById("studyTimerBtn");
+  if (!txt || !dot || !btn) return;
+  const todaySec = Number((STATE.dailySeconds || {})[getLocalDateKey()] || 0);
+  const goalMin = Math.max(5, Math.min(240, Math.floor(Number(STATE.dailyGoalMin) || 25)));
+  const active = isTimerActivelyCounting();
+  const goalHit = todaySec >= goalMin * 60;
+  txt.textContent = `${formatStudyTime(todaySec)} / ${goalMin}m`;
+  dot.className = `timer-dot ${STATE.timerPaused ? "is-paused" : active ? (goalHit ? "is-goal" : "is-live") : "is-idle"}`;
+  btn.title = STATE.timerPaused
+    ? "Study timer paused (click to resume)"
+    : active
+      ? `Tracking active study time · Goal: ${goalMin}m/day (click to pause)`
+      : "Auto-paused while idle (move or click to resume)";
+}
 
 function persistState() {
   try {
@@ -406,6 +594,7 @@ function renderChromeAndSidebar() {
 
   document.getElementById("topBarFill").style.width = pct + "%";
   document.getElementById("topProgressTxt").textContent = `${pct}%`;
+  updateTimerPill();
 
   document.getElementById("sideTierName").textContent = getTierName(xp);
   document.getElementById("sideXpTxt").textContent = `${xp} XP · ${doneCount}/${totalCount}`;
@@ -765,6 +954,7 @@ function renderLessonWorkspace(main) {
         STATE.completedLessons[les.id] = true;
         persistState();
         notify(`Lesson ${les.id} completed (+30 XP)`);
+        syncWithCloud(true, true);
       }
       if (nextEntry) {
         openLesson(nextEntry.key);
@@ -788,6 +978,263 @@ const COURSE_PHASES = [
   { id: "p3", num: "03", title: "Agentic Claude", sub: "Skills, Hooks & Loops", mods: [6, 7, 8] },
   { id: "p4", num: "04", title: "Production & Hiring", sub: "Evals & Capstone", mods: [9, 10] }
 ];
+
+function renderAccountabilityInner() {
+  const todayK = getLocalDateKey();
+  const selfSnap = buildLocalSnapshot(CURRENT_PLAYER, STATE);
+  const otherPid = CURRENT_PLAYER === "p1" ? "p2" : "p1";
+  const remotePartner = ROOM.roomCode && ROOM.players ? ROOM.players[otherPid] : null;
+  const partnerSnap = remotePartner || buildLocalSnapshot(otherPid, loadStateFor(otherPid));
+  const partnerIsLiveRemote = !!remotePartner;
+
+  const todaySec = Number((STATE.dailySeconds || {})[todayK] || 0);
+  const goalMin = selfSnap.dailyGoalMin;
+  const goalSec = goalMin * 60;
+  const todayPct = Math.min(100, Math.round((todaySec / goalSec) * 100));
+
+  const last14 = [];
+  const now = new Date();
+  let maxDaySec = goalSec;
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    const k = getLocalDateKey(d);
+    const sec = Number((STATE.dailySeconds || {})[k] || 0);
+    if (sec > maxDaySec) maxDaySec = sec;
+    last14.push({
+      key: k,
+      label: d.toLocaleDateString ? d.toLocaleDateString("en-US", { weekday: "narrow" }) : k.slice(-2),
+      shortDate: k.slice(5),
+      sec,
+      hitGoal: sec >= goalSec,
+      isToday: i === 0
+    });
+  }
+  const goalLinePct = Math.min(96, Math.max(12, Math.round((goalSec / Math.max(1, maxDaySec)) * 100)));
+
+  const totalWeekSec = last14.slice(-7).reduce((acc, x) => acc + x.sec, 0);
+  const studiedMods = COURSE_MODULES
+    .map(m => ({
+      num: m.num,
+      title: m.title,
+      sec: Number((STATE.moduleSeconds || {})[m.id] || 0),
+      done: m.lessons.filter(l => STATE.completedLessons[l.id]).length,
+      total: m.lessons.length
+    }))
+    .filter(m => m.sec > 0 || m.done > 0)
+    .sort((a, b) => b.sec - a.sec || b.done - a.done)
+    .slice(0, 4);
+
+  const renderCoopCard = (snap, isMe, isLive) => {
+    const pTodaySec = Number((snap.dailySeconds || {})[todayK] || 0);
+    const pGoalMin = Math.max(5, Number(snap.dailyGoalMin) || 25);
+    const pTimePct = Math.min(100, Math.round((pTodaySec / (pGoalMin * 60)) * 100));
+    const pCoursePct = Math.round(((snap.completedLessonsCount || 0) / FLAT_LESSONS.length) * 100);
+    const statusTxt = isMe
+      ? (STATE.timerPaused ? "Timer paused" : "Studying right now")
+      : isLive
+        ? `Synced ${formatRelativeAgo(snap.updatedAt)} · Lesson ${escHtml(snap.currentLesson || "1.1")}`
+        : (ROOM.roomCode ? `Waiting for friend to join "${escHtml(ROOM.roomCode)}"` : "Local profile — connect a Study Room to sync across devices");
+
+    return `
+      <div class="coop-person-card ${isMe ? "is-me" : "is-friend"}">
+        <div class="coop-person-head">
+          <div>
+            <div class="coop-name-row">
+              <strong>${escHtml(snap.displayName)}</strong>
+              <span class="tag-subtle ${isMe ? "sage" : (isLive ? "ok" : "")}">${isMe ? "You" : (isLive ? "Friend · Live" : "Partner Slot")}</span>
+            </div>
+            <div class="coop-status-line">${statusTxt}</div>
+          </div>
+          <div class="coop-streak-chip">
+            <span class="coop-streak-num">${snap.streakDays || 0}d</span>
+            <span class="coop-streak-lbl">Streak</span>
+          </div>
+        </div>
+
+        <div class="coop-metric-row">
+          <div class="coop-metric-lbl">
+            <span>Course Progress (${snap.completedModulesCount || 0}/10 Modules · ${snap.completedLessonsCount || 0}/30 Lessons)</span>
+            <strong>${pCoursePct}%</strong>
+          </div>
+          <div class="coop-bar-track"><div class="coop-bar-fill course" style="width:${pCoursePct}%"></div></div>
+        </div>
+
+        <div class="coop-metric-row">
+          <div class="coop-metric-lbl">
+            <span>Today's Study Time (${formatStudyTime(pTodaySec)} / ${pGoalMin}m goal)</span>
+            <strong>${pTimePct}%</strong>
+          </div>
+          <div class="coop-bar-track"><div class="coop-bar-fill ${pTimePct >= 100 ? "goal-hit" : "daily"}" style="width:${pTimePct}%"></div></div>
+        </div>
+      </div>`;
+  };
+
+  const goalPresets = [15, 20, 30, 45, 60];
+
+  return `
+    <div class="accountability-grid">
+      <div class="acc-card">
+        <div class="acc-card-head">
+          <div>
+            <span class="section-eyebrow">Daily Accountability Logger</span>
+            <h2 class="acc-card-h">Today: ${formatStudyTime(todaySec)} <span class="acc-goal-dim">/ ${goalMin}m goal</span></h2>
+          </div>
+          <div class="acc-head-badges">
+            <span class="tag-subtle ${todayPct >= 100 ? "ok" : "sage"}">${todayPct}% of goal</span>
+            <span class="tag-subtle">${selfSnap.streakDays}d Streak</span>
+          </div>
+        </div>
+
+        <div class="acc-goal-editor">
+          <span class="acc-goal-lbl">Daily Goal:</span>
+          <div class="acc-goal-pills">
+            ${goalPresets.map(m => `<button type="button" class="goal-preset-btn ${goalMin === m ? "active" : ""}" data-goal-min="${m}">${m}m</button>`).join("")}
+          </div>
+          <label class="acc-custom-goal">
+            <input type="number" id="customGoalInput" min="5" max="240" step="5" value="${goalMin}" aria-label="Custom daily goal minutes">
+            <span>min</span>
+          </label>
+        </div>
+
+        <div class="acc-chart-wrap" aria-label="14-day daily study time chart">
+          <div class="acc-chart-meta">
+            <span>Last 14 Days</span>
+            <span>7-day total: <strong>${formatStudyTime(totalWeekSec)}</strong></span>
+          </div>
+          <div class="acc-bars-stage">
+            <div class="acc-goal-line" style="bottom:${goalLinePct}%" title="Daily goal: ${goalMin}m">
+              <span>${goalMin}m goal</span>
+            </div>
+            ${last14.map(d => {
+              const hPct = d.sec > 0 ? Math.max(8, Math.round((d.sec / Math.max(1, maxDaySec)) * 100)) : 3;
+              return `
+                <div class="acc-bar-col ${d.isToday ? "is-today" : ""}" title="${d.shortDate}: ${formatStudyTime(d.sec)}">
+                  <div class="acc-bar-track">
+                    <div class="acc-bar-fill ${d.hitGoal ? "hit" : (d.sec > 0 ? "partial" : "empty")}" style="height:${hPct}%"></div>
+                  </div>
+                  <span class="acc-bar-lbl">${escHtml(d.label)}</span>
+                </div>`;
+            }).join("")}
+          </div>
+        </div>
+
+        ${studiedMods.length ? `
+          <div class="acc-mod-list">
+            <div class="acc-mod-list-hdr">Time &amp; Progress by Module</div>
+            ${studiedMods.map(m => `
+              <div class="acc-mod-row">
+                <span class="acc-mod-name">M${String(m.num).padStart(2, "0")} · ${escHtml(m.title)}</span>
+                <span class="acc-mod-stat">${formatStudyTime(m.sec)} · ${m.done}/${m.total}</span>
+              </div>`).join("")}
+          </div>` : `
+          <div class="acc-mod-empty">Open any lesson to start logging per-module active study time automatically.</div>`}
+      </div>
+
+      <div class="acc-card">
+        <div class="acc-card-head">
+          <div>
+            <span class="section-eyebrow">Live Co-Op Accountability</span>
+            <h2 class="acc-card-h">You vs. Your Study Partner</h2>
+          </div>
+          <span class="tag-subtle ${ROOM.roomCode && ROOM.syncStatus === "synced" ? "ok" : "slate"}">
+            ${ROOM.roomCode ? (ROOM.syncStatus === "synced" ? "Live Sync On" : ROOM.syncStatus === "error" ? "Offline Cache" : "Connecting...") : "Local Only"}
+          </span>
+        </div>
+
+        <div class="coop-room-bar">
+          ${ROOM.roomCode ? `
+            <div class="coop-room-connected">
+              <div class="coop-room-info">
+                <span>Room: <code>${escHtml(ROOM.roomCode)}</code></span>
+                <span class="coop-room-sub">As <strong>${escHtml(selfSnap.displayName)}</strong> (${CURRENT_PLAYER === "p1" ? "Analyst" : "Builder"})</span>
+              </div>
+              <div class="coop-room-btns">
+                <button type="button" class="btn-outline" id="copyRoomLinkBtn" style="padding:5px 10px;font-size:0.76rem">${ICONS.copy} Invite Link</button>
+                <button type="button" class="btn-outline" id="syncNowBtn" style="padding:5px 10px;font-size:0.76rem">Sync Now</button>
+                <button type="button" class="btn-outline" id="leaveRoomBtn" style="padding:5px 9px;font-size:0.75rem;color:var(--clay-ink)">Leave</button>
+              </div>
+            </div>` : `
+            <form class="coop-room-form" id="joinRoomForm">
+              <input type="text" id="selfNameInput" class="coop-input" value="${escAttr(selfSnap.displayName)}" placeholder="Your name" maxlength="28" aria-label="Your display name">
+              <input type="text" id="roomCodeInput" class="coop-input" placeholder="Shared room code (e.g. claude-duo)" minlength="4" maxlength="48" aria-label="Shared study room code">
+              <button type="submit" class="btn-sage" style="padding:8px 14px;font-size:0.8rem">Connect Live</button>
+            </form>
+            <div class="coop-room-hint">Enter the same room code on both laptops (pick <strong>Analyst</strong> on one and <strong>Builder</strong> on the other) to see each other's live progress &amp; daily time.</div>`}
+        </div>
+
+        <div class="coop-cards-stack">
+          ${renderCoopCard(selfSnap, true, true)}
+          ${renderCoopCard(partnerSnap, false, partnerIsLiveRemote)}
+        </div>
+      </div>
+    </div>`;
+}
+
+function bindAccountabilityEvents(root) {
+  if (!root) return;
+  const setGoal = mins => {
+    const clean = Math.max(5, Math.min(240, Math.floor(Number(mins) || 25)));
+    STATE.dailyGoalMin = clean;
+    persistState();
+    updateTimerPill();
+    root.innerHTML = renderAccountabilityInner();
+    bindAccountabilityEvents(root);
+    syncWithCloud(true, true);
+    notify(`Daily goal set to ${clean} min/day`);
+  };
+
+  root.querySelectorAll("[data-goal-min]").forEach(btn => {
+    btn.onclick = () => setGoal(+btn.dataset.goalMin);
+  });
+  const customInp = root.querySelector("#customGoalInput");
+  if (customInp) {
+    customInp.onchange = () => setGoal(customInp.value);
+  }
+
+  const form = root.querySelector("#joinRoomForm");
+  if (form) {
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const nameVal = (root.querySelector("#selfNameInput")?.value || "").trim().slice(0, 28);
+      const rawCode = (root.querySelector("#roomCodeInput")?.value || "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+      if (rawCode.length < 4) {
+        notify("Room code must be at least 4 letters/numbers");
+        return;
+      }
+      if (nameVal) STATE.displayName = nameVal;
+      persistState();
+      ROOM.roomCode = rawCode;
+      ROOM.players = { p1: null, p2: null };
+      persistRoomState();
+      root.innerHTML = renderAccountabilityInner();
+      bindAccountabilityEvents(root);
+      await syncWithCloud(true, false);
+    };
+  }
+
+  const copyInvite = root.querySelector("#copyRoomLinkBtn");
+  if (copyInvite) {
+    copyInvite.onclick = () => {
+      const origin = (typeof window !== "undefined" && window.location && window.location.origin && window.location.origin !== "null")
+        ? window.location.origin + window.location.pathname
+        : "https://ai-course-nine.vercel.app/";
+      const inviteUrl = `${origin}?room=${encodeURIComponent(ROOM.roomCode)}`;
+      copyPayload(inviteUrl, copyInvite);
+    };
+  }
+  const syncBtn = root.querySelector("#syncNowBtn");
+  if (syncBtn) syncBtn.onclick = () => syncWithCloud(true, false);
+  const leaveBtn = root.querySelector("#leaveRoomBtn");
+  if (leaveBtn) {
+    leaveBtn.onclick = () => {
+      ROOM = { roomCode: "", players: { p1: null, p2: null }, lastSyncAt: 0, syncStatus: "local" };
+      persistRoomState();
+      root.innerHTML = renderAccountabilityInner();
+      bindAccountabilityEvents(root);
+      notify("Disconnected from Study Room");
+    };
+  }
+}
 
 function renderOverviewWorkspace(main) {
   const doneLessons = FLAT_LESSONS.filter(x => STATE.completedLessons[x.key]).length;
@@ -908,6 +1355,10 @@ function renderOverviewWorkspace(main) {
             <span class="stack-hint">Click any card behind to bring it forward</span>
           </div>
         </div>
+      </section>
+
+      <section id="accountabilityMount" class="accountability-section" aria-label="Daily time logger and co-op accountability">
+        ${renderAccountabilityInner()}
       </section>
 
       <section class="journey-section reveal-card" aria-label="Learning journey phases">
@@ -1039,6 +1490,8 @@ function renderOverviewWorkspace(main) {
   });
   const goIv = main.querySelector(".stack-go-iv");
   if (goIv) goIv.onclick = () => { STATE.view = "interview"; persistState(); renderAll(); };
+
+  bindAccountabilityEvents(main.querySelector("#accountabilityMount"));
 
   main.querySelectorAll("[data-phase]").forEach(b => {
     b.onclick = () => {
@@ -1598,4 +2051,50 @@ if (typeof window.addEventListener === "function") {
   });
 }
 
+const studyTimerBtn = document.getElementById("studyTimerBtn");
+if (studyTimerBtn) {
+  studyTimerBtn.onclick = () => {
+    STATE.timerPaused = !STATE.timerPaused;
+    LAST_ACTIVITY_AT = Date.now();
+    persistState();
+    updateTimerPill();
+    if (STATE.view === "overview") {
+      const m = document.getElementById("accountabilityMount");
+      if (m) { m.innerHTML = renderAccountabilityInner(); bindAccountabilityEvents(m); }
+    }
+    notify(STATE.timerPaused ? "Study timer paused" : "Study timer resumed");
+  };
+}
+
+let TICK_COUNTER = 0;
+function startActiveTimeLogger() {
+  if (typeof setInterval !== "function") return;
+  const markActive = () => { LAST_ACTIVITY_AT = Date.now(); };
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    ["pointerdown", "keydown", "scroll", "mousemove", "touchstart"].forEach(ev => {
+      window.addEventListener(ev, markActive, { passive: true });
+    });
+  }
+  setInterval(() => {
+    if (isTimerActivelyCounting()) {
+      const k = getLocalDateKey();
+      STATE.dailySeconds = STATE.dailySeconds || {};
+      STATE.dailySeconds[k] = Number(STATE.dailySeconds[k] || 0) + 1;
+      if (STATE.view === "lesson") {
+        const entry = FLAT_LESSONS.find(x => x.key === STATE.lessonKey);
+        if (entry && entry.mod && entry.mod.id) {
+          STATE.moduleSeconds = STATE.moduleSeconds || {};
+          STATE.moduleSeconds[entry.mod.id] = Number(STATE.moduleSeconds[entry.mod.id] || 0) + 1;
+        }
+      }
+    }
+    updateTimerPill();
+    TICK_COUNTER++;
+    if (TICK_COUNTER % 15 === 0) persistState();
+    if (TICK_COUNTER % 45 === 0 && ROOM.roomCode) syncWithCloud(true, true);
+  }, 1000);
+}
+
 renderAll();
+startActiveTimeLogger();
+if (ROOM.roomCode) syncWithCloud(true, true);
