@@ -26,4 +26,7 @@ const outHtml = template
 
 const outPath = path.join(__dirname, "index.html");
 fs.writeFileSync(outPath, outHtml, "utf8");
-console.log(`Built ${outPath} (${Buffer.byteLength(outHtml, "utf8")} bytes)`);
+const pubDir = path.join(__dirname, "public");
+fs.mkdirSync(pubDir, { recursive: true });
+fs.writeFileSync(path.join(pubDir, "index.html"), outHtml, "utf8");
+console.log(`Built ${outPath} & public/index.html (${Buffer.byteLength(outHtml, "utf8")} bytes)`);
