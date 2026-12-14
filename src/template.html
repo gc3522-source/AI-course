@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Applied Agentic AI &amp; Data Analytics with Claude</title>
-  <meta name="description" content="A structured, text-first interactive course on LLM mechanics, Prompt Caching, Unstructured PDF/Text Extraction, Contextual RAG, Verified SQL/Python Analytics, Causal Inference, Claude Code Skills, Hooks, MCP, and Loop Engineering.">
+  <meta name="description" content="A structured interactive studio on LLM mechanics, Prompt Caching, Unstructured PDF/Text Extraction, Contextual RAG, Verified SQL/Python Analytics, Causal Inference, Claude Code Skills, Hooks, MCP, and Loop Engineering.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
@@ -14,40 +14,42 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="topbar-left">
-      <button type="button" class="icon-ghost-btn" id="sidebarToggleBtn" aria-label="Toggle course syllabus sidebar" title="Toggle syllabus"></button>
-      <a href="#course" class="brand-lockup" id="brandHomeLink">
-        <span class="brand-mark">CA</span>
-        <span class="brand-title">Applied Agentic AI &amp; Data Analytics</span>
-      </a>
-      <nav class="topbar-nav" aria-label="Primary sections">
-        <button type="button" class="topnav-link active" data-view="lesson">Course</button>
-        <button type="button" class="topnav-link" data-view="overview">Syllabus</button>
-        <button type="button" class="topnav-link" data-view="interview">Interview Prep</button>
-        <button type="button" class="topnav-link" data-view="reference">Templates &amp; Glossary</button>
-      </nav>
-    </div>
-
-    <div class="topbar-right">
-      <button type="button" class="search-trigger" id="openSearchBtn" aria-label="Search lessons and glossary">
-        <span id="searchIconSlot"></span>
-        <span class="search-lbl">Search</span>
-        <span class="kbd-hint">/</span>
-      </button>
-
-      <button type="button" class="progress-pill-btn" id="openProfileBtn" aria-label="View learner progress">
-        <div class="mini-bar" aria-hidden="true"><div class="mini-bar-fill" id="topBarFill" style="width:0%"></div></div>
-        <span id="topProgressTxt">0%</span>
-      </button>
-
-      <div class="palette-switcher" role="group" aria-label="Color gradient theme" title="Switch light gradient palette">
-        <button type="button" class="palette-dot active" data-palette="sunset" aria-label="Sunset Glow (White and Orange)" title="Sunset Glow (White & Orange)"></button>
-        <button type="button" class="palette-dot" data-palette="blossom" aria-label="Peach and Lavender" title="Peach & Lavender"></button>
-        <button type="button" class="palette-dot" data-palette="sky" aria-label="Nordic Sky" title="Nordic Sky"></button>
-        <button type="button" class="palette-dot" data-palette="sage" aria-label="Sage and Linen" title="Sage & Linen"></button>
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <button type="button" class="icon-ghost-btn" id="sidebarToggleBtn" aria-label="Toggle course syllabus drawer" title="Toggle syllabus"></button>
+        <a href="#home" class="brand-lockup" id="brandHomeLink">
+          <span class="brand-mark">CA</span>
+          <span class="brand-title">Claude AI Studio</span>
+        </a>
+        <nav class="topbar-nav" aria-label="Primary sections">
+          <button type="button" class="topnav-link active" data-view="overview">Home</button>
+          <button type="button" class="topnav-link" data-view="lesson">Lessons</button>
+          <button type="button" class="topnav-link" data-view="interview">Interview Deck</button>
+          <button type="button" class="topnav-link" data-view="reference">Vault &amp; Glossary</button>
+        </nav>
       </div>
 
-      <button type="button" class="icon-ghost-btn" id="themeToggleBtn" aria-label="Switch light or dark mode" title="Toggle dark mode"></button>
+      <div class="topbar-right">
+        <button type="button" class="search-trigger" id="openSearchBtn" aria-label="Search lessons and glossary">
+          <span id="searchIconSlot"></span>
+          <span class="search-lbl">Search</span>
+          <span class="kbd-hint">/</span>
+        </button>
+
+        <button type="button" class="progress-pill-btn" id="openProfileBtn" aria-label="View learner progress">
+          <div class="mini-bar" aria-hidden="true"><div class="mini-bar-fill" id="topBarFill" style="width:0%"></div></div>
+          <span id="topProgressTxt">0%</span>
+        </button>
+
+        <div class="palette-switcher" role="group" aria-label="Color gradient theme" title="Switch light gradient palette">
+          <button type="button" class="palette-dot active" data-palette="sunset" aria-label="Sunset Glow (White and Orange)" title="Sunset Glow (White & Orange)"></button>
+          <button type="button" class="palette-dot" data-palette="blossom" aria-label="Peach and Lavender" title="Peach & Lavender"></button>
+          <button type="button" class="palette-dot" data-palette="sky" aria-label="Nordic Sky" title="Nordic Sky"></button>
+          <button type="button" class="palette-dot" data-palette="sage" aria-label="Sage and Linen" title="Sage & Linen"></button>
+        </div>
+
+        <button type="button" class="icon-ghost-btn" id="themeToggleBtn" aria-label="Switch light or dark mode" title="Toggle dark mode"></button>
+      </div>
     </div>
     <div class="reading-hairline" id="readingHairline" aria-hidden="true"></div>
   </header>
@@ -96,10 +98,10 @@
       <button type="button" class="btn-outline" id="initResetBtn" style="color:var(--clay-ink);border-color:var(--clay-border)">Reset Active Profile</button>
     </div>
     <div id="importBox" hidden style="margin-top:12px">
-      <textarea id="importTextarea" rows="3" placeholder="Paste progress JSON..." style="width:100%;padding:8px;border:1px solid var(--border-strong);border-radius:6px;background:var(--bg-canvas);color:var(--ink-heading)"></textarea>
+      <textarea id="importTextarea" rows="3" placeholder="Paste progress JSON..." style="width:100%;padding:8px;border:1px solid var(--border-strong);border-radius:8px;background:var(--bg-canvas);color:var(--ink-heading)"></textarea>
       <button type="button" class="btn-sage" id="applyImportBtn" style="margin-top:6px">Apply Snapshot</button>
     </div>
-    <div id="resetConfirmBox" hidden style="margin-top:12px;padding:12px;border-radius:6px;background:var(--clay-soft);border:1px solid var(--clay-border)">
+    <div id="resetConfirmBox" hidden style="margin-top:12px;padding:12px;border-radius:10px;background:var(--clay-soft);border:1px solid var(--clay-border)">
       <p style="margin:0 0 8px;font-size:0.88rem;font-weight:600;color:var(--clay-ink)">Clear all completed lessons and labs for the active profile?</p>
       <button type="button" class="btn-clay" id="confirmResetBtn">Confirm Reset</button>
       <button type="button" class="btn-outline" id="cancelResetBtn">Cancel</button>

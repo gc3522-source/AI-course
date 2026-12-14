@@ -29,13 +29,17 @@ function regCopy(str) {
 
 function createDefaultState() {
   return {
-    view: "lesson",
+    view: "overview",
     lessonKey: "1.1",
     openModules: { m1: true },
     sidebarCollapsed: false,
     lens: "all",
     theme: "light",
     palette: "sunset",
+    heroCardIdx: 0,
+    phaseFilter: "all",
+    ivMode: "deck",
+    ivCardIdx: 0,
     completedLessons: {},
     completedLabs: {},
     completedChecks: {},
@@ -341,10 +345,13 @@ function renderCodeWidget(lessonKey, tabs) {
   const cid = regCopy(activeTab.code);
 
   return `
-    <div class="code-widget" id="sec-code">
+    <div class="code-widget reveal-card" id="sec-code">
       <div class="code-tabbar">
-        <div class="code-tabs" role="tablist">
-          ${tabs.map((t, i) => `<button type="button" role="tab" aria-selected="${i === cur}" class="code-tab-btn ${i === cur ? "active" : ""}" data-focus-key="ctab-${lessonKey}-${i}" data-ctab="${i}">${escHtml(t.label)}</button>`).join("")}
+        <div class="code-tabbar-left">
+          <span class="win-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+          <div class="code-tabs" role="tablist">
+            ${tabs.map((t, i) => `<button type="button" role="tab" aria-selected="${i === cur}" class="code-tab-btn ${i === cur ? "active" : ""}" data-focus-key="ctab-${lessonKey}-${i}" data-ctab="${i}">${escHtml(t.label)}</button>`).join("")}
+          </div>
         </div>
         <div style="display:flex;align-items:center;gap:8px">
           <span style="font-size:0.72rem;color:var(--code-muted);font-family:'JetBrains Mono',monospace">${escHtml(activeTab.lang)}</span>
@@ -388,7 +395,9 @@ function renderChromeAndSidebar() {
   syncThemeUI();
 
   const layout = document.getElementById("lmsLayout");
-  layout.classList.toggle("sidebar-collapsed", !!STATE.sidebarCollapsed);
+  const hideSidebarOnWide = STATE.view !== "lesson";
+  layout.classList.toggle("sidebar-collapsed", !!STATE.sidebarCollapsed || hideSidebarOnWide);
+  layout.classList.toggle("is-wide-view", hideSidebarOnWide);
 
   const doneCount = FLAT_LESSONS.filter(x => STATE.completedLessons[x.key]).length;
   const totalCount = FLAT_LESSONS.length;
@@ -502,81 +511,107 @@ function renderLessonWorkspace(main) {
     ["sec-checkpoint", "Knowledge Check"]
   ];
 
+  const stepperRaw = [
+    ["sec-p-0", "Concepts"],
+    ...(les.diagram ? [["sec-diagram", "Visual Map"]] : []),
+    ...(les.codeTabs ? [["sec-code", "Code Studio"]] : []),
+    ...(les.labId ? [["sec-workbench", "Live Lab"]] : []),
+    ["sec-checkpoint", "Checkpoint"]
+  ];
+  const stepperItems = stepperRaw.map(([aid, lbl], i) => [aid, String(i + 1).padStart(2, "0"), lbl]);
+
+  const letterLabels = ["A", "B", "C", "D", "E"];
+
   main.innerHTML = `
     <div class="lesson-stage">
-      <article class="reading-sheet">
-        <div class="lesson-breadcrumb">
-          <span>Module ${mod.num}: ${escHtml(mod.title)} &nbsp;/&nbsp; Lesson ${escHtml(les.id)}</span>
-          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-            <span class="tag-subtle ${les.type === "Interactive Lab" ? "ochre" : "slate"}">${escHtml(les.type)}</span>
-            <span class="tag-subtle">${escHtml(les.duration)} · +${les.xp} XP</span>
-            ${isCompleted ? `<span class="tag-subtle sage">${ICONS.checkCircle} Completed</span>` : ""}
-          </div>
-        </div>
-
-        <h1 class="lesson-h1">${escHtml(les.id)} — ${escHtml(les.title)}</h1>
-        <div class="lesson-lead-bar">
-          <p class="lesson-lead">${fmtInline(les.lead)}</p>
-          <div class="lesson-lens-bar">
-            <span>Role Callouts:</span>
-            <div class="segmented-control" role="group" aria-label="Filter role perspective notes">
-              <button type="button" class="seg-btn lens-opt ${STATE.lens === "all" ? "active" : ""}" data-focus-key="lens-all" data-lens="all">Both Tracks</button>
-              <button type="button" class="seg-btn lens-opt ${STATE.lens === "analyst" ? "active" : ""}" data-focus-key="lens-an" data-lens="analyst">Data Analyst</button>
-              <button type="button" class="seg-btn lens-opt ${STATE.lens === "builder" ? "active" : ""}" data-focus-key="lens-bu" data-lens="builder">Systems Builder</button>
+      <article class="lesson-flow">
+        <header class="lesson-hero-card">
+          <div class="lesson-breadcrumb">
+            <span class="crumb-path">Module ${String(mod.num).padStart(2, "0")} · ${escHtml(mod.title)}</span>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              <span class="tag-subtle ${les.type === "Interactive Lab" ? "ochre" : "slate"}">${escHtml(les.type)}</span>
+              <span class="tag-subtle">${escHtml(les.duration)} · +${les.xp} XP</span>
+              ${isCompleted ? `<span class="tag-subtle ok">${ICONS.checkCircle} Completed</span>` : ""}
             </div>
           </div>
-        </div>
+
+          <h1 class="lesson-h1"><span class="lesson-num-accent">${escHtml(les.id)}</span> ${escHtml(les.title)}</h1>
+          <p class="lesson-lead">${fmtInline(les.lead)}</p>
+
+          <div class="lesson-hero-controls">
+            <nav class="lesson-stepper" aria-label="Lesson sections">
+              ${stepperItems.map(([aid, num, lbl]) => `<a href="#${aid}" class="stepper-pill"><span class="stepper-num">${num}</span><span>${escHtml(lbl)}</span></a>`).join("")}
+            </nav>
+            <div class="segmented-control" role="group" aria-label="Filter role perspective notes">
+              <button type="button" class="seg-btn lens-opt ${STATE.lens === "all" ? "active" : ""}" data-focus-key="lens-all" data-lens="all">Both</button>
+              <button type="button" class="seg-btn lens-opt ${STATE.lens === "analyst" ? "active" : ""}" data-focus-key="lens-an" data-lens="analyst">Analyst</button>
+              <button type="button" class="seg-btn lens-opt ${STATE.lens === "builder" ? "active" : ""}" data-focus-key="lens-bu" data-lens="builder">Builder</button>
+            </div>
+          </div>
+        </header>
 
         <div class="prose-section">
           ${les.sections.map((sec, si) => `
-            <div id="sec-p-${si}">
-              <h2>${escHtml(sec.heading)}</h2>
-              ${sec.bodyHtml}
-            </div>`).join("")}
+            <section class="concept-card reveal-card" id="sec-p-${si}">
+              <div class="concept-card-head">
+                <span class="concept-index">${String(si + 1).padStart(2, "0")}</span>
+                <h2>${escHtml(sec.heading)}</h2>
+              </div>
+              <div class="concept-card-body">
+                ${sec.bodyHtml}
+              </div>
+            </section>`).join("")}
 
           ${les.diagram ? renderArchFigure(les.id, les.diagram) : ""}
           ${les.codeTabs ? renderCodeWidget(les.id, les.codeTabs) : ""}
+          ${les.labId ? `<div id="sec-workbench" class="reveal-card"></div>` : ""}
 
-          ${les.labId ? `<div id="sec-workbench"></div>` : ""}
-
-          ${showAnalyst && les.analystCallout ? `
-            <div class="callout">
-              <div class="callout-label">${ICONS.database} Data Analyst &amp; Interview Perspective</div>
-              <p>${fmtInline(les.analystCallout)}</p>
-            </div>` : ""}
-
-          ${showBuilder && les.builderCallout ? `
-            <div class="callout builder">
-              <div class="callout-label">${ICONS.terminal} Systems &amp; Agentic Builder Perspective</div>
-              <p>${fmtInline(les.builderCallout)}</p>
+          ${(showAnalyst && les.analystCallout) || (showBuilder && les.builderCallout) ? `
+            <div class="perspective-grid reveal-card">
+              ${showAnalyst && les.analystCallout ? `
+                <div class="callout">
+                  <div class="callout-label">${ICONS.database} Data Analyst &amp; Interview Lens</div>
+                  <p>${fmtInline(les.analystCallout)}</p>
+                </div>` : ""}
+              ${showBuilder && les.builderCallout ? `
+                <div class="callout builder">
+                  <div class="callout-label">${ICONS.terminal} Systems &amp; Agentic Builder Lens</div>
+                  <p>${fmtInline(les.builderCallout)}</p>
+                </div>` : ""}
             </div>` : ""}
         </div>
 
-        <section class="checkpoint-box" id="sec-checkpoint">
-          <div class="checkpoint-kicker">Formative Knowledge Check · +20 XP</div>
+        <section class="checkpoint-box reveal-card" id="sec-checkpoint">
+          <div class="checkpoint-head">
+            <span class="checkpoint-kicker">Formative Knowledge Check</span>
+            <span class="tag-subtle sage">+20 XP</span>
+          </div>
           <div class="checkpoint-q">${fmtInline(les.checkpoint.question)}</div>
-          <div>
+          <div class="checkpoint-options">
             ${les.checkpoint.options.map((opt, oi) => {
               let cls = "radio-opt cp-opt";
               if (pickedAns === oi) {
                 cls += oi === les.checkpoint.answerIdx ? " is-correct" : " is-wrong";
               }
               return `<button type="button" class="${cls}" data-focus-key="cp-${les.id}-${oi}" data-oi="${oi}">
-                <span class="radio-dot"></span>
-                <span>${fmtInline(opt)}</span>
+                <span class="opt-letter">${letterLabels[oi] || oi + 1}</span>
+                <span class="opt-text">${fmtInline(opt)}</span>
               </button>`;
             }).join("")}
           </div>
           ${pickedAns !== undefined ? `
             <div class="checkpoint-feedback ${pickedAns === les.checkpoint.answerIdx ? "" : "wrong"}">
-              <strong>${pickedAns === les.checkpoint.answerIdx ? "Correct." : "Revisit the mechanism above."}</strong>
+              <strong>${pickedAns === les.checkpoint.answerIdx ? "Spot on." : "Revisit the mechanism above."}</strong>
               ${fmtInline(les.checkpoint.explanation)}
             </div>` : ""}
         </section>
 
         ${les.tryIt && les.tryIt.length ? `
-          <section style="margin-top:22px">
-            <h3 style="font-size:0.95rem;margin-bottom:6px">10-Minute Applied Practice (+10 XP each)</h3>
+          <section class="practice-card reveal-card">
+            <div class="checkpoint-head">
+              <span class="checkpoint-kicker">10-Minute Applied Practice</span>
+              <span class="tag-subtle">+10 XP each</span>
+            </div>
             <ul class="practice-checklist">
               ${les.tryIt.map((item, ti) => {
                 const tk = `${les.id}:${ti}`;
@@ -591,7 +626,7 @@ function renderLessonWorkspace(main) {
             </ul>
           </section>` : ""}
 
-        <footer class="lesson-pager">
+        <footer class="lesson-pager-card">
           <div>
             ${prevEntry
               ? `<button type="button" class="pager-prev-btn" id="prevLesBtn">
@@ -601,12 +636,18 @@ function renderLessonWorkspace(main) {
                     <span class="pager-title">${escHtml(prevEntry.les.title)}</span>
                   </span>
                 </button>`
-              : `<span></span>`}
+              : `<button type="button" class="pager-prev-btn" id="backHomeBtn">
+                  ${ICONS.chevronLeft}
+                  <span class="pager-prev-meta">
+                    <span class="pager-eyebrow">Studio Home</span>
+                    <span class="pager-title">All 10 Modules</span>
+                  </span>
+                </button>`}
           </div>
           <div style="display:flex;gap:8px;align-items:center;justify-content:flex-end">
             <button type="button" class="${isCompleted ? "btn-outline" : "btn-sage"}" id="completeNextBtn">
               <span>${isCompleted
-                ? (nextEntry ? `Next: Lesson ${escHtml(nextEntry.les.id)}` : "Open Interview Simulator")
+                ? (nextEntry ? `Next: Lesson ${escHtml(nextEntry.les.id)}` : "Open Interview Deck")
                 : (nextEntry ? "Mark Complete & Continue" : "Complete Final Lesson")}</span>
               ${ICONS.arrowRight}
             </button>
@@ -621,13 +662,13 @@ function renderLessonWorkspace(main) {
             ${tocAnchors.map(([aid, label], ti) => `<li><a href="#${aid}" class="${ti === 0 ? "active" : ""}">${escHtml(label)}</a></li>`).join("")}
           </ul>
         </div>
-        <div class="rail-card" style="border-left:3px solid var(--sage)">
+        <div class="rail-card rail-takeaway">
           <div class="rail-heading">Key Takeaway</div>
-          <p style="margin:0;color:var(--ink-body);line-height:1.52">${fmtInline(les.takeaway)}</p>
+          <p style="margin:0;color:var(--ink-body);line-height:1.54">${fmtInline(les.takeaway)}</p>
         </div>
         <div class="rail-card">
           <div class="rail-heading">Curriculum Basis</div>
-          <p style="margin:0;color:var(--ink-muted);line-height:1.45">${escHtml(mod.sourceBasis)}</p>
+          <p style="margin:0;color:var(--ink-muted);line-height:1.48">${escHtml(mod.sourceBasis)}</p>
         </div>
       </aside>
     </div>`;
@@ -714,6 +755,8 @@ function renderLessonWorkspace(main) {
 
   const prevBtn = main.querySelector("#prevLesBtn");
   if (prevBtn && prevEntry) prevBtn.onclick = () => openLesson(prevEntry.key);
+  const backHomeBtn = main.querySelector("#backHomeBtn");
+  if (backHomeBtn) backHomeBtn.onclick = () => { STATE.view = "overview"; persistState(); renderAll(); };
 
   const nextBtn = main.querySelector("#completeNextBtn");
   if (nextBtn) {
@@ -738,64 +781,327 @@ function renderLessonWorkspace(main) {
   updateReadingSpy();
 }
 
+const COURSE_PHASES = [
+  { id: "all", num: "ALL", title: "Full Path", sub: "All 10 Modules", mods: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+  { id: "p1", num: "01", title: "Foundations", sub: "LLMs & Extraction", mods: [1, 2] },
+  { id: "p2", num: "02", title: "Verified Analytics", sub: "RAG, SQL & Causal", mods: [3, 4, 5] },
+  { id: "p3", num: "03", title: "Agentic Claude", sub: "Skills, Hooks & Loops", mods: [6, 7, 8] },
+  { id: "p4", num: "04", title: "Production & Hiring", sub: "Evals & Capstone", mods: [9, 10] }
+];
+
 function renderOverviewWorkspace(main) {
   const doneLessons = FLAT_LESSONS.filter(x => STATE.completedLessons[x.key]).length;
   const doneLabs = Object.keys(STATE.completedLabs).filter(k => STATE.completedLabs[k]).length;
   const doneIv = Object.keys(STATE.completedInterviews).filter(k => STATE.completedInterviews[k]).length;
+  const xp = calculateXP(STATE);
+  const pct = Math.round((doneLessons / FLAT_LESSONS.length) * 100);
+  const resumeEntry = FLAT_LESSONS.find(x => !STATE.completedLessons[x.key]) || FLAT_LESSONS[0];
+  const nextLabEntry = FLAT_LESSONS.find(x => x.les.labId && !STATE.completedLabs[x.les.labId]) || FLAT_LESSONS.find(x => x.les.labId);
+  const ringCirc = 2 * Math.PI * 38;
+  const ringOffset = ringCirc * (1 - pct / 100);
+
+  const activePhase = COURSE_PHASES.find(p => p.id === (STATE.phaseFilter || "all")) || COURSE_PHASES[0];
+  const visibleModules = COURSE_MODULES.filter(m => activePhase.mods.includes(m.num));
+  const stackIdx = ((STATE.heroCardIdx || 0) % 3 + 3) % 3;
+
+  const stackPos = idx => {
+    const rel = (idx - stackIdx + 3) % 3;
+    return rel === 0 ? "is-front" : rel === 1 ? "is-mid" : "is-back";
+  };
 
   main.innerHTML = `
-    <div class="wide-stage">
-      <div class="reading-sheet" style="margin-bottom:20px">
-        <div class="lesson-breadcrumb">
-          <span>Course Overview &amp; Syllabus</span>
-          <span class="tag-subtle sage">10 Modules · 30 Lessons · 10 Diagnostic Labs</span>
-        </div>
-        <h1 class="lesson-h1">Applied Agentic AI &amp; Data Analytics with Claude</h1>
-        <p class="lesson-lead" style="margin-bottom:18px">A structured specialization synthesized from Anthropic Academy, DeepLearning.AI's Agentic AI curriculum, Coursera &amp; DataCamp's GenAI Analytics tracks, and Educative's Context Engineering systems design—built for first-principles intuition and 2026 hiring loops.</p>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px">
-          <div style="padding:12px 14px;border:1px solid var(--border);border-radius:6px;background:var(--bg-subtle)">
-            <div style="font-size:0.73rem;color:var(--ink-muted);text-transform:uppercase;font-weight:700">Lessons Completed</div>
-            <div style="font-size:1.28rem;font-weight:700;color:var(--ink-heading)">${doneLessons} / ${FLAT_LESSONS.length}</div>
+    <div class="studio-home">
+      <section class="hero-stage">
+        <div class="hero-copy">
+          <div class="hero-eyebrow">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span>Interactive Claude &amp; Data Analytics Studio</span>
           </div>
-          <div style="padding:12px 14px;border:1px solid var(--border);border-radius:6px;background:var(--bg-subtle)">
-            <div style="font-size:0.73rem;color:var(--ink-muted);text-transform:uppercase;font-weight:700">Diagnostic Labs</div>
-            <div style="font-size:1.28rem;font-weight:700;color:var(--ink-heading)">${doneLabs} / 10</div>
-          </div>
-          <div style="padding:12px 14px;border:1px solid var(--border);border-radius:6px;background:var(--bg-subtle)">
-            <div style="font-size:0.73rem;color:var(--ink-muted);text-transform:uppercase;font-weight:700">Interview Scenarios</div>
-            <div style="font-size:1.28rem;font-weight:700;color:var(--ink-heading)">${doneIv} / ${INTERVIEW_SCENARIOS.length}</div>
-          </div>
-        </div>
-      </div>
+          <h1 class="hero-title">Master <span class="text-glow-grad">Agentic AI &amp; Data Analytics</span> from First Principles</h1>
+          <p class="hero-sub">Built for two co-learners — pairing real-world Data Analytics &amp; 2026 hiring interviews with hands-on Claude Skills, Hooks, MCP, and Loop Engineering.</p>
 
-      <div class="overview-grid">
-        ${COURSE_MODULES.map(mod => {
-          const mDone = mod.lessons.filter(l => STATE.completedLessons[l.id]).length;
-          return `
-            <div class="syllabus-card">
-              <div>
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-                  <span class="mod-eyebrow" style="margin:0">Module ${String(mod.num).padStart(2, "0")}</span>
-                  <span class="tag-subtle ${mDone === mod.lessons.length ? "sage" : ""}">${mDone}/${mod.lessons.length} Complete</span>
+          <div class="hero-actions">
+            <button type="button" class="btn-sage btn-lg" id="heroResumeBtn">
+              <span>${doneLessons > 0 ? `Resume Lesson ${escHtml(resumeEntry.les.id)}` : "Start Lesson 1.1"}</span>
+              ${ICONS.arrowRight}
+            </button>
+            ${nextLabEntry ? `
+              <button type="button" class="btn-outline btn-lg" id="heroLabBtn">
+                <span>Launch Next Lab (${escHtml(nextLabEntry.les.id)})</span>
+              </button>` : ""}
+          </div>
+
+          <div class="hero-track-bar">
+            <span class="hero-track-lbl">Active Learner Track:</span>
+            <div class="segmented-control" role="group" aria-label="Switch learner profile from home">
+              <button type="button" class="seg-btn home-player-btn ${CURRENT_PLAYER === "p1" ? "active" : ""}" data-home-player="p1">Data Analyst</button>
+              <button type="button" class="seg-btn home-player-btn ${CURRENT_PLAYER === "p2" ? "active" : ""}" data-home-player="p2">Systems Builder</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-stack-col">
+          <div class="card-stack-stage" aria-label="Interactive feature preview stack">
+            <div class="stack-card stack-card-progress ${stackPos(0)}" data-stack-pick="0" tabindex="0" role="button" aria-label="Show Mastery Progress card">
+              <div class="stack-card-top">
+                <span class="tag-subtle sage">Live Mastery</span>
+                <span class="stack-xp-badge">${xp} XP</span>
+              </div>
+              <div class="ring-row">
+                <svg class="mastery-ring" viewBox="0 0 96 96" aria-hidden="true">
+                  <circle cx="48" cy="48" r="38" fill="none" stroke="var(--border)" stroke-width="7"/>
+                  <circle cx="48" cy="48" r="38" fill="none" stroke="url(#ringGrad)" stroke-width="7" stroke-linecap="round"
+                    stroke-dasharray="${ringCirc.toFixed(1)}" stroke-dashoffset="${ringOffset.toFixed(1)}" transform="rotate(-90 48 48)"/>
+                  <defs>
+                    <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stop-color="var(--sage)"/>
+                      <stop offset="100%" stop-color="var(--ochre)"/>
+                    </linearGradient>
+                  </defs>
+                  <text x="48" y="53" text-anchor="middle" font-size="18" font-weight="800" fill="var(--ink-heading)">${pct}%</text>
+                </svg>
+                <div class="ring-meta">
+                  <div class="ring-tier">${escHtml(getTierName(xp))}</div>
+                  <div class="ring-sub">Next up: Lesson ${escHtml(resumeEntry.les.id)}</div>
+                  <div class="ring-pills">
+                    <span><strong>${doneLessons}</strong>/30 Lessons</span>
+                    <span><strong>${doneLabs}</strong>/10 Labs</span>
+                    <span><strong>${doneIv}</strong>/20 Cases</span>
+                  </div>
                 </div>
-                <h3 style="font-size:1.02rem;margin-bottom:6px">${escHtml(mod.title)}</h3>
-                <p style="font-size:0.85rem;color:var(--ink-muted);margin-bottom:10px">${escHtml(mod.subtitle)}</p>
-                <ul style="margin:0;padding-left:18px;font-size:0.825rem;color:var(--ink-body)">
-                  ${mod.lessons.map(l => `<li style="margin-bottom:4px">${escHtml(l.id)} ${escHtml(l.title)}</li>`).join("")}
-                </ul>
               </div>
-              <div style="display:flex;justify-content:space-between;align-items:center;padding-top:10px;border-top:1px solid var(--border)">
-                <span style="font-size:0.73rem;color:var(--ink-muted)">${escHtml(mod.sourceBasis)}</span>
-                <button type="button" class="btn-outline ov-open-btn" data-les="${mod.lessons[0].id}" style="padding:5px 10px;font-size:0.79rem"><span>Open</span> ${ICONS.arrowRight}</button>
+            </div>
+
+            <div class="stack-card stack-card-lab ${stackPos(1)}" data-stack-pick="1" tabindex="0" role="button" aria-label="Show Interactive Lab Spotlight card">
+              <div class="stack-card-top">
+                <span class="tag-subtle ochre">Diagnostic Workbench</span>
+                <span class="stack-xp-badge">+60 XP</span>
               </div>
-            </div>`;
+              <h3 class="stack-card-h">${escHtml(nextLabEntry ? nextLabEntry.les.title : "Interactive Diagnostic Labs")}</h3>
+              <p class="stack-card-p">${escHtml(nextLabEntry ? nextLabEntry.les.lead : "Practice real SQL fan-out traps, A/B SRM audits, and Claude hook guardrails interactively.")}</p>
+              <div class="stack-card-foot">
+                <span>10 Interactive Sandboxes</span>
+                <button type="button" class="btn-outline stack-go-lab" data-les="${nextLabEntry ? nextLabEntry.key : "1.3"}">Open Lab ${ICONS.arrowRight}</button>
+              </div>
+            </div>
+
+            <div class="stack-card stack-card-iv ${stackPos(2)}" data-stack-pick="2" tabindex="0" role="button" aria-label="Show 2026 Interview Deck card">
+              <div class="stack-card-top">
+                <span class="tag-subtle slate">2026 Hiring Loops</span>
+                <span class="stack-xp-badge">20 Cases</span>
+              </div>
+              <h3 class="stack-card-h">Stacked Case-Study Interview Deck</h3>
+              <p class="stack-card-p">Drill causal inference, fuzzy entity joins, PDF extraction schemas, and Claude agent eval rubrics with model spoken answers.</p>
+              <div class="stack-card-foot">
+                <span>${doneIv} / ${INTERVIEW_SCENARIOS.length} Prepared</span>
+                <button type="button" class="btn-outline stack-go-iv">Open Deck ${ICONS.arrowRight}</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="stack-controls" aria-label="Cycle preview cards">
+            <button type="button" class="stack-nav-btn" id="stackPrevBtn" aria-label="Previous preview card">${ICONS.chevronLeft}</button>
+            <div class="stack-dots">
+              ${[0, 1, 2].map(i => `<button type="button" class="stack-dot ${stackIdx === i ? "active" : ""}" data-stack-dot="${i}" aria-label="Preview card ${i + 1}"></button>`).join("")}
+            </div>
+            <button type="button" class="stack-nav-btn" id="stackNextBtn" aria-label="Next preview card">${ICONS.chevronRight}</button>
+            <span class="stack-hint">Click any card behind to bring it forward</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="journey-section reveal-card" aria-label="Learning journey phases">
+        <div class="section-header-row">
+          <div>
+            <span class="section-eyebrow">Structured Curriculum</span>
+            <h2 class="section-h2">4-Phase Visual Learning Roadmap</h2>
+          </div>
+          <span class="tag-subtle">${visibleModules.length} of ${COURSE_MODULES.length} Modules Shown</span>
+        </div>
+
+        <div class="journey-rail">
+          ${COURSE_PHASES.map(ph => {
+            const act = activePhase.id === ph.id;
+            return `
+              <button type="button" class="journey-node ${act ? "active" : ""}" data-phase="${ph.id}">
+                <span class="journey-num">${escHtml(ph.num)}</span>
+                <span class="journey-title">${escHtml(ph.title)}</span>
+                <span class="journey-sub">${escHtml(ph.sub)}</span>
+              </button>`;
+          }).join("")}
+        </div>
+      </section>
+
+      <section class="bento-modules" aria-label="Course modules">
+        ${visibleModules.map(mod => {
+          const mDone = mod.lessons.filter(l => STATE.completedLessons[l.id]).length;
+          const mPct = Math.round((mDone / mod.lessons.length) * 100);
+          const nextModLes = mod.lessons.find(l => !STATE.completedLessons[l.id]) || mod.lessons[0];
+          const ctaLbl = mDone === 0 ? "Start" : mDone === mod.lessons.length ? "Review" : "Continue";
+          return `
+            <article class="bento-mod-card reveal-card" data-mod-num="${mod.num}">
+              <span class="ghost-num" aria-hidden="true">${String(mod.num).padStart(2, "0")}</span>
+              <div class="bento-mod-top">
+                <div class="bento-mod-meta">
+                  <span class="mod-num-pill">Module ${String(mod.num).padStart(2, "0")}</span>
+                  <span class="tag-subtle ${mDone === mod.lessons.length ? "ok" : ""}">${mDone}/${mod.lessons.length} Done</span>
+                </div>
+                <h3 class="bento-mod-title">${escHtml(mod.title)}</h3>
+                <p class="bento-mod-sub">${escHtml(mod.subtitle)}</p>
+                <div class="bento-mod-bar"><div class="bento-mod-bar-fill" style="width:${mPct}%"></div></div>
+              </div>
+
+              <div class="bento-lesson-pills">
+                ${mod.lessons.map(l => {
+                  const lDone = !!STATE.completedLessons[l.id];
+                  return `
+                    <button type="button" class="lesson-jump-pill ${lDone ? "is-done" : ""} ${l.labId ? "is-lab" : ""}" data-les="${l.id}">
+                      <span class="ljp-id">${escHtml(l.id)}</span>
+                      <span class="ljp-title">${escHtml(l.title)}</span>
+                      <span class="ljp-badge">${lDone ? ICONS.check : (l.labId ? "Lab" : escHtml(l.duration))}</span>
+                    </button>`;
+                }).join("")}
+              </div>
+
+              <div class="bento-mod-foot">
+                <span class="bento-basis">${escHtml(mod.sourceBasis)}</span>
+                <button type="button" class="btn-outline ov-open-btn" data-les="${nextModLes.id}" style="padding:6px 12px;font-size:0.79rem"><span>${ctaLbl}</span> ${ICONS.arrowRight}</button>
+              </div>
+            </article>`;
         }).join("")}
-      </div>
+      </section>
     </div>`;
 
-  main.querySelectorAll(".ov-open-btn").forEach(b => {
+  const resumeBtn = main.querySelector("#heroResumeBtn");
+  if (resumeBtn) resumeBtn.onclick = () => openLesson(resumeEntry.key);
+  const labBtn = main.querySelector("#heroLabBtn");
+  if (labBtn && nextLabEntry) labBtn.onclick = () => openLesson(nextLabEntry.key);
+
+  main.querySelectorAll("[data-home-player]").forEach(btn => {
+    btn.onclick = () => {
+      const next = btn.dataset.homePlayer;
+      if (next === CURRENT_PLAYER) return;
+      persistState();
+      CURRENT_PLAYER = next;
+      STATE = loadStateFor(CURRENT_PLAYER);
+      STATE.view = "overview";
+      persistState();
+      renderAll();
+      notify(`Switched to ${CURRENT_PLAYER === "p1" ? "Data Analyst Track" : "Systems Builder Track"}`);
+    };
+  });
+
+  const syncStackDom = nextIdx => {
+    STATE.heroCardIdx = ((nextIdx % 3) + 3) % 3;
+    persistState();
+    const curIdx = STATE.heroCardIdx;
+    main.querySelectorAll("[data-stack-pick]").forEach(card => {
+      const i = +card.dataset.stackPick;
+      const rel = (i - curIdx + 3) % 3;
+      card.classList.remove("is-front", "is-mid", "is-back");
+      card.classList.add(rel === 0 ? "is-front" : rel === 1 ? "is-mid" : "is-back");
+      card.querySelectorAll("button").forEach(innerBtn => {
+        innerBtn.tabIndex = rel === 0 ? 0 : -1;
+      });
+    });
+    main.querySelectorAll("[data-stack-dot]").forEach(dot => {
+      dot.classList.toggle("active", +dot.dataset.stackDot === curIdx);
+    });
+  };
+
+  syncStackDom(stackIdx);
+
+  main.querySelectorAll("[data-stack-pick]").forEach(card => {
+    const activateCard = e => {
+      if (e.target && e.target.closest && e.target.closest("button")) return;
+      const idx = +card.dataset.stackPick;
+      if (idx !== STATE.heroCardIdx) syncStackDom(idx);
+    };
+    card.onclick = activateCard;
+    card.onkeydown = e => {
+      if (e.key === "Enter" || e.key === " ") {
+        if (e.target && e.target.closest && e.target.closest("button")) return;
+        e.preventDefault();
+        activateCard(e);
+      }
+    };
+  });
+  main.querySelectorAll("[data-stack-dot]").forEach(dot => {
+    dot.onclick = () => syncStackDom(+dot.dataset.stackDot);
+  });
+  const sp = main.querySelector("#stackPrevBtn");
+  if (sp) sp.onclick = () => syncStackDom((STATE.heroCardIdx || 0) - 1);
+  const sn = main.querySelector("#stackNextBtn");
+  if (sn) sn.onclick = () => syncStackDom((STATE.heroCardIdx || 0) + 1);
+
+  main.querySelectorAll(".stack-go-lab, .ov-open-btn, .lesson-jump-pill").forEach(b => {
     b.onclick = () => openLesson(b.dataset.les);
   });
+  const goIv = main.querySelector(".stack-go-iv");
+  if (goIv) goIv.onclick = () => { STATE.view = "interview"; persistState(); renderAll(); };
+
+  main.querySelectorAll("[data-phase]").forEach(b => {
+    b.onclick = () => {
+      STATE.phaseFilter = b.dataset.phase;
+      persistState();
+      preserveFocusScroll(() => renderOverviewWorkspace(main));
+    };
+  });
+}
+
+function renderScenarioCardHtml(sc, idx) {
+  const pk = STATE.ivPicks[sc.id];
+  const open = !!STATE.ivExpanded[sc.id] || pk === sc.answerIdx;
+  const ready = !!STATE.completedInterviews[sc.id];
+  const cid = regCopy(sc.code);
+  const letters = ["A", "B", "C", "D"];
+  return `
+    <article class="scenario-sheet">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <span class="tag-subtle slate">${escHtml(sc.topic)}</span>
+          <span class="tag-subtle">Track: ${escHtml(sc.track)}</span>
+        </div>
+        <label class="ready-toggle-pill ${ready ? "is-ready" : ""}">
+          <input type="checkbox" class="iv-ready-chk" data-focus-key="ivr-${sc.id}" data-id="${sc.id}" ${ready ? "checked" : ""}>
+          <span>${ready ? "Prepared (+25 XP)" : "Mark Prepared (+25 XP)"}</span>
+        </label>
+      </div>
+      <h3 style="font-size:1.12rem;margin-bottom:8px">${idx + 1}. ${escHtml(sc.title)}</h3>
+      <p style="font-size:0.96rem;color:var(--ink-heading);margin-bottom:14px;line-height:1.62">${fmtInline(sc.question)}</p>
+
+      <div style="margin-bottom:12px">
+        <div style="font-size:0.78rem;font-weight:700;color:var(--ink-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:8px">${fmtInline(sc.warmupQ)}</div>
+        ${sc.options.map((o, oi) => {
+          let cls = "radio-opt iv-opt";
+          if (pk === oi) cls += oi === sc.answerIdx ? " is-correct" : " is-wrong";
+          return `<button type="button" class="${cls}" data-focus-key="ivo-${sc.id}-${oi}" data-id="${sc.id}" data-oi="${oi}"><span class="opt-letter">${letters[oi] || oi + 1}</span><span class="opt-text">${fmtInline(o)}</span></button>`;
+        }).join("")}
+      </div>
+
+      <button type="button" class="btn-outline iv-toggle-btn" data-focus-key="ivx-${sc.id}" data-id="${sc.id}" aria-expanded="${open}">
+        ${open ? "Hide Evaluation Rubric & Model Answer" : "Reveal Evaluation Rubric & Model Answer"}
+      </button>
+
+      ${open ? `
+        <div style="margin-top:16px">
+          <div class="perspective-grid" style="margin-bottom:12px">
+            <div class="callout" style="margin:0"><div class="callout-label">What Interviewers Evaluate</div><p>${fmtInline(sc.testing)}</p></div>
+            <div class="callout warning" style="margin:0"><div class="callout-label">Common Rejection Pitfall</div><p>${fmtInline(sc.pitfall)}</p></div>
+          </div>
+          <div class="callout builder" style="margin:12px 0"><div class="callout-label">Standout Spoken Structure</div><p>${fmtInline(sc.modelAnswer)}</p></div>
+          <div class="code-widget" style="margin:12px 0 0">
+            <div class="code-tabbar">
+              <div class="code-tabbar-left">
+                <span class="win-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+                <span style="padding:7px 8px;font-size:0.76rem;color:var(--code-muted)">Reference Implementation</span>
+              </div>
+              <button type="button" class="code-copy-btn" data-copy-id="${cid}">${ICONS.copy} Copy</button>
+            </div>
+            <pre><code>${highlightSyntax(sc.code)}</code></pre>
+          </div>
+        </div>` : ""}
+    </article>`;
 }
 
 function renderInterviewWorkspace(main) {
@@ -803,78 +1109,73 @@ function renderInterviewWorkspace(main) {
   const list = STATE.ivTopic === "All"
     ? INTERVIEW_SCENARIOS
     : INTERVIEW_SCENARIOS.filter(x => x.topic === STATE.ivTopic);
+  const mode = STATE.ivMode || "deck";
+  const safeIdx = Math.min(Math.max(0, STATE.ivCardIdx || 0), Math.max(0, list.length - 1));
+  const activeSc = list[safeIdx];
+  const nextSc1 = list[(safeIdx + 1) % list.length];
+  const nextSc2 = list[(safeIdx + 2) % list.length];
 
   main.innerHTML = `
-    <div class="wide-stage">
-      <div class="reading-sheet" style="margin-bottom:20px">
+    <div class="studio-home ${mode === "deck" ? "iv-deck-aligned" : ""}">
+      <section class="lesson-hero-card" style="margin-bottom:24px">
         <div class="lesson-breadcrumb">
           <span>2026 Technical &amp; Case Interview Simulator</span>
           <span class="tag-subtle sage">${INTERVIEW_SCENARIOS.length} Curated Scenarios · +25 XP Each</span>
         </div>
-        <h1 class="lesson-h1">Data Analytics &amp; Agentic Systems Interview Prep</h1>
-        <p class="lesson-lead" style="margin-bottom:16px">Test your approach on each scenario, then inspect what hiring managers evaluate, common pitfalls, model spoken answers, and reference code.</p>
+        <div class="section-header-row" style="align-items:flex-end">
+          <div>
+            <h1 class="lesson-h1">Data Analytics &amp; Agentic Interview Deck</h1>
+            <p class="lesson-lead" style="margin-bottom:14px">Flip through real hiring-manager case cards, test your instinct first, then reveal the rubric, pitfall, spoken structure, and reference code.</p>
+          </div>
+          <div class="segmented-control" role="group" aria-label="Interview view mode">
+            <button type="button" class="seg-btn iv-mode-btn ${mode === "deck" ? "active" : ""}" data-iv-mode="deck">Stacked Deck</button>
+            <button type="button" class="seg-btn iv-mode-btn ${mode === "grid" ? "active" : ""}" data-iv-mode="grid">Browse All (${list.length})</button>
+          </div>
+        </div>
         <div class="wb-btn-row" style="margin-bottom:0">
           ${topics.map((t, ti) => `<button type="button" class="btn-outline iv-topic-btn ${STATE.ivTopic === t ? "active" : ""}" data-focus-key="ivt-${ti}" data-topic="${escAttr(t)}">${escHtml(t)}</button>`).join("")}
         </div>
-      </div>
+      </section>
 
-      <div style="display:grid;gap:16px">
-        ${list.map((sc, idx) => {
-          const pk = STATE.ivPicks[sc.id];
-          const open = !!STATE.ivExpanded[sc.id] || pk === sc.answerIdx;
-          const ready = !!STATE.completedInterviews[sc.id];
-          const cid = regCopy(sc.code);
-          return `
-            <article class="scenario-sheet">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-                <div style="display:flex;gap:6px;flex-wrap:wrap">
-                  <span class="tag-subtle slate">${escHtml(sc.topic)}</span>
-                  <span class="tag-subtle">Track: ${escHtml(sc.track)}</span>
-                </div>
-                <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.82rem;font-weight:600;cursor:pointer">
-                  <input type="checkbox" class="iv-ready-chk" data-focus-key="ivr-${sc.id}" data-id="${sc.id}" ${ready ? "checked" : ""} style="accent-color:var(--sage)">
-                  <span>${ready ? "Prepared (+25 XP)" : "Mark Prepared (+25 XP)"}</span>
-                </label>
-              </div>
-              <h3 style="font-size:1.06rem;margin-bottom:6px">${idx + 1}. ${escHtml(sc.title)}</h3>
-              <p style="font-size:0.94rem;color:var(--ink-heading);margin-bottom:12px">${fmtInline(sc.question)}</p>
+      ${mode === "deck" && activeSc ? `
+        <div class="iv-deck-shell">
+          <div class="iv-deck-bar">
+            <button type="button" class="btn-outline" id="ivPrevCardBtn">${ICONS.chevronLeft} Previous Case</button>
+            <span class="iv-deck-counter">Case <strong>${safeIdx + 1}</strong> of ${list.length}</span>
+            <button type="button" class="btn-sage" id="ivNextCardBtn">Next Case ${ICONS.chevronRight}</button>
+          </div>
 
-              <div style="margin-bottom:10px">
-                <div style="font-size:0.78rem;font-weight:600;color:var(--ink-muted);margin-bottom:6px">${fmtInline(sc.warmupQ)}</div>
-                ${sc.options.map((o, oi) => {
-                  let cls = "radio-opt iv-opt";
-                  if (pk === oi) cls += oi === sc.answerIdx ? " is-correct" : " is-wrong";
-                  return `<button type="button" class="${cls}" data-focus-key="ivo-${sc.id}-${oi}" data-id="${sc.id}" data-oi="${oi}"><span class="radio-dot"></span><span>${fmtInline(o)}</span></button>`;
-                }).join("")}
-              </div>
-
-              <button type="button" class="btn-outline iv-toggle-btn" data-focus-key="ivx-${sc.id}" data-id="${sc.id}" aria-expanded="${open}">
-                ${open ? "Hide Evaluation Rubric & Model Answer" : "Show Evaluation Rubric & Model Answer"}
-              </button>
-
-              ${open ? `
-                <div style="margin-top:14px">
-                  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px">
-                    <div class="callout" style="margin:0"><div class="callout-label">What Interviewers Evaluate</div><p>${fmtInline(sc.testing)}</p></div>
-                    <div class="callout warning" style="margin:0"><div class="callout-label">Common Rejection Pitfall</div><p>${fmtInline(sc.pitfall)}</p></div>
-                  </div>
-                  <div class="callout builder" style="margin:10px 0"><div class="callout-label">Standout Spoken Structure</div><p>${fmtInline(sc.modelAnswer)}</p></div>
-                  <div class="code-widget" style="margin:0">
-                    <div class="code-tabbar">
-                      <span style="padding:7px 12px;font-size:0.76rem;color:var(--code-muted)">Reference Implementation</span>
-                      <button type="button" class="code-copy-btn" data-copy-id="${cid}">${ICONS.copy} Copy</button>
-                    </div>
-                    <pre><code>${highlightSyntax(sc.code)}</code></pre>
-                  </div>
-                </div>` : ""}
-            </article>`;
-        }).join("")}
-      </div>
+          <div class="iv-deck-stage">
+            ${list.length > 2 ? `<div class="iv-deck-peek peek-2" aria-hidden="true"><span>Up Next: ${escHtml(nextSc2.title)}</span></div>` : ""}
+            ${list.length > 1 ? `<button type="button" class="iv-deck-peek peek-1" id="ivPeekNextBtn" title="Click to bring next card forward"><span>Next Card: ${escHtml(nextSc1.title)}</span></button>` : ""}
+            <div class="iv-deck-active">
+              ${renderScenarioCardHtml(activeSc, safeIdx)}
+            </div>
+          </div>
+        </div>` : `
+        <div style="display:grid;gap:20px">
+          ${list.map((sc, idx) => renderScenarioCardHtml(sc, idx)).join("")}
+        </div>`}
     </div>`;
 
-  main.querySelectorAll(".iv-topic-btn").forEach(b => {
-    b.onclick = () => { STATE.ivTopic = b.dataset.topic; persistState(); preserveFocusScroll(() => renderAll()); };
+  main.querySelectorAll(".iv-mode-btn").forEach(b => {
+    b.onclick = () => { STATE.ivMode = b.dataset.ivMode; persistState(); renderAll(); };
   });
+  main.querySelectorAll(".iv-topic-btn").forEach(b => {
+    b.onclick = () => { STATE.ivTopic = b.dataset.topic; STATE.ivCardIdx = 0; persistState(); preserveFocusScroll(() => renderAll()); };
+  });
+  const stepDeck = delta => {
+    STATE.ivCardIdx = ((safeIdx + delta) % list.length + list.length) % list.length;
+    persistState();
+    preserveFocusScroll(() => renderAll());
+  };
+  const pb = main.querySelector("#ivPrevCardBtn");
+  if (pb) pb.onclick = () => stepDeck(-1);
+  const nb = main.querySelector("#ivNextCardBtn");
+  if (nb) nb.onclick = () => stepDeck(1);
+  const peekBtn = main.querySelector("#ivPeekNextBtn");
+  if (peekBtn) peekBtn.onclick = () => stepDeck(1);
+
   main.querySelectorAll(".iv-opt").forEach(b => {
     b.onclick = () => {
       const id = b.dataset.id;
@@ -921,21 +1222,25 @@ function renderGlossaryRows(filterText) {
   }
 
   return `
-    <div class="data-table-wrap">
-      <table class="clean-table">
-        <thead><tr><th style="width:20%">Concept</th><th style="width:41%">First-Principles Definition</th><th style="width:30%">Analyst / Spreadsheet Analogy</th><th style="width:9%">Module</th></tr></thead>
-        <tbody>
-          ${rows.map(g => {
-            const targetLesson = COURSE_MODULES[g.modIdx]?.lessons[0]?.id || "1.1";
-            return `<tr>
-              <td><strong>${escHtml(g.term)}</strong><br><span class="tag-subtle" style="margin-top:4px">${escHtml(g.cat)}</span></td>
-              <td>${fmtInline(g.def)}</td>
-              <td style="color:var(--ink-muted)">${fmtInline(g.analogy)}</td>
-              <td><button type="button" class="btn-outline gloss-go" data-les="${targetLesson}" style="padding:4px 8px;font-size:0.75rem"><span>M${g.modIdx + 1}</span> ${ICONS.arrowRight}</button></td>
-            </tr>`;
-          }).join("")}
-        </tbody>
-      </table>
+    <div class="glossary-grid">
+      ${rows.map(g => {
+        const targetLesson = COURSE_MODULES[g.modIdx]?.lessons[0]?.id || "1.1";
+        return `
+          <article class="glossary-card">
+            <div class="glossary-card-head">
+              <div>
+                <h3 class="glossary-term">${escHtml(g.term)}</h3>
+                <span class="tag-subtle" style="margin-top:4px">${escHtml(g.cat)}</span>
+              </div>
+              <button type="button" class="btn-outline gloss-go" data-les="${targetLesson}" style="padding:4px 9px;font-size:0.75rem"><span>M${g.modIdx + 1}</span> ${ICONS.arrowRight}</button>
+            </div>
+            <p class="glossary-def">${fmtInline(g.def)}</p>
+            <div class="glossary-analogy">
+              <span class="glossary-analogy-lbl">Analyst Analogy</span>
+              <span>${fmtInline(g.analogy)}</span>
+            </div>
+          </article>`;
+      }).join("")}
     </div>`;
 }
 
@@ -944,37 +1249,61 @@ function renderReferenceWorkspace(main) {
   const cid = regCopy(tpl.code);
 
   main.innerHTML = `
-    <div class="wide-stage">
-      <div class="reading-sheet">
+    <div class="studio-home">
+      <section class="lesson-hero-card" style="margin-bottom:24px">
         <div class="lesson-breadcrumb">
-          <span>Reference Hub</span>
-          <span class="tag-subtle">${STARTER_TEMPLATES.length} Production Templates · ${COURSE_GLOSSARY.length} Glossary Concepts</span>
+          <span>Template Vault &amp; Concept Translator</span>
+          <span class="tag-subtle sage">${STARTER_TEMPLATES.length} Production Templates · ${COURSE_GLOSSARY.length} Glossary Cards</span>
         </div>
-        <h1 class="lesson-h1">Starter Repository Templates &amp; Concept Translator</h1>
-        <p class="lesson-lead" style="padding-bottom:18px;border-bottom:1px solid var(--border);margin-bottom:24px">Copy or download drop-in configuration files for your analytics and Claude Code repositories, or search the first-principles glossary below.</p>
+        <h1 class="lesson-h1">Starter Repository Kit &amp; Visual Glossary</h1>
+        <p class="lesson-lead" style="margin-bottom:0">Drop-in configuration files for Claude Code &amp; data analytics repos, paired with a searchable first-principles glossary.</p>
+      </section>
 
-        <h2 style="font-size:1.15rem;margin-bottom:10px">1. Production Starter Kit</h2>
-        <div class="wb-btn-row">
-          ${STARTER_TEMPLATES.map((t, i) => `<button type="button" class="btn-outline tpl-tab ${i === STATE.tplIdx ? "active" : ""}" data-focus-key="tpl-${i}" data-i="${i}">${escHtml(t.filename)}</button>`).join("")}
+      <section class="vault-split reveal-card" aria-label="Production starter templates">
+        <div class="vault-file-list">
+          <div class="rail-heading" style="padding:4px 6px 8px">Starter Files</div>
+          ${STARTER_TEMPLATES.map((t, i) => `
+            <button type="button" class="vault-file-btn tpl-tab ${i === STATE.tplIdx ? "active" : ""}" data-focus-key="tpl-${i}" data-i="${i}">
+              <span class="vault-file-name">${escHtml(t.filename)}</span>
+              <span class="vault-file-cat">${escHtml(t.category)}</span>
+            </button>`).join("")}
         </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
-          <div style="font-size:0.87rem;color:var(--ink-muted)"><strong>${escHtml(tpl.category)}:</strong> ${fmtInline(tpl.summary)}</div>
-          <div style="display:flex;gap:8px">
-            <button type="button" class="btn-outline" id="dlTemplateBtn">${ICONS.download} Download</button>
-            <button type="button" class="btn-sage" data-copy-id="${cid}">${ICONS.copy} Copy File</button>
+
+        <div class="vault-preview-col">
+          <div class="vault-preview-head">
+            <div>
+              <span class="tag-subtle slate">${escHtml(tpl.category)}</span>
+              <p style="margin:6px 0 0;font-size:0.88rem;color:var(--ink-muted)">${fmtInline(tpl.summary)}</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn-outline" id="dlTemplateBtn">${ICONS.download} Download</button>
+              <button type="button" class="btn-sage" data-copy-id="${cid}">${ICONS.copy} Copy File</button>
+            </div>
+          </div>
+          <div class="code-widget" style="margin:0">
+            <div class="code-tabbar">
+              <div class="code-tabbar-left">
+                <span class="win-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+                <span style="padding:8px 8px;font-size:0.78rem;color:var(--code-muted)">${escHtml(tpl.filename)}</span>
+              </div>
+            </div>
+            <pre><code>${highlightSyntax(tpl.code)}</code></pre>
           </div>
         </div>
-        <div class="code-widget" style="margin-top:0;margin-bottom:34px">
-          <div class="code-tabbar"><span style="padding:8px 12px;font-size:0.78rem;color:var(--code-muted)">${escHtml(tpl.filename)}</span></div>
-          <pre><code>${highlightSyntax(tpl.code)}</code></pre>
-        </div>
+      </section>
 
-        <h2 style="font-size:1.15rem;margin-bottom:10px">2. Searchable First-Principles Glossary (${COURSE_GLOSSARY.length} Terms)</h2>
+      <section class="glossary-section reveal-card" aria-label="Searchable first-principles glossary">
+        <div class="section-header-row" style="margin-bottom:14px">
+          <div>
+            <span class="section-eyebrow">Concept Translator</span>
+            <h2 class="section-h2">First-Principles Glossary (${COURSE_GLOSSARY.length} Terms)</h2>
+          </div>
+        </div>
         <input type="search" class="search-modal-input" id="refGlossaryInput" aria-label="Filter glossary concepts" placeholder="Filter concepts (e.g., Contextual Retrieval, Prompt Caching, SRM, Causal, Fuzzy, SARGability, Hooks)..." value="${escAttr(STATE.glossaryFilter || "")}">
         <div id="refGlossaryMount">
           ${renderGlossaryRows(STATE.glossaryFilter)}
         </div>
-      </div>
+      </section>
     </div>`;
 
   main.querySelectorAll(".tpl-tab").forEach(b => {
@@ -1006,6 +1335,35 @@ function renderReferenceWorkspace(main) {
   bindCopyTriggers(main);
 }
 
+let REVEAL_OBS = null;
+let LAST_REVEAL_KEY = "";
+function initScrollReveals() {
+  if (typeof IntersectionObserver !== "function") return;
+  const routeKey = `${STATE.view}:${STATE.lessonKey}:${STATE.phaseFilter || "all"}`;
+  if (routeKey === LAST_REVEAL_KEY) return;
+  LAST_REVEAL_KEY = routeKey;
+  if (REVEAL_OBS && typeof REVEAL_OBS.disconnect === "function") REVEAL_OBS.disconnect();
+  const cards = Array.from(document.querySelectorAll(".reveal-card"));
+  if (!cards.length) return;
+  const vh = typeof window.innerHeight === "number" ? window.innerHeight : 900;
+  REVEAL_OBS = new IntersectionObserver(entries => {
+    entries.forEach(en => {
+      if (en.isIntersecting) {
+        en.target.classList.add("is-visible");
+        REVEAL_OBS.unobserve(en.target);
+      }
+    });
+  }, { rootMargin: "0px 0px -16px 0px", threshold: 0.02 });
+  let stagger = 0;
+  cards.forEach(c => {
+    const rect = typeof c.getBoundingClientRect === "function" ? c.getBoundingClientRect() : null;
+    if (rect && rect.top < vh * 0.94) return;
+    c.style.setProperty("--reveal-delay", `${Math.min(stagger++, 5) * 40}ms`);
+    c.classList.add("reveal-armed");
+    REVEAL_OBS.observe(c);
+  });
+}
+
 function renderAll() {
   resetCopyStore();
   renderChromeAndSidebar();
@@ -1014,13 +1372,15 @@ function renderAll() {
   else if (STATE.view === "overview") renderOverviewWorkspace(main);
   else if (STATE.view === "interview") renderInterviewWorkspace(main);
   else if (STATE.view === "reference") renderReferenceWorkspace(main);
+  initScrollReveals();
   updateReadingSpy();
 }
 
 /* Global Topbar, Sidebar Backdrop, Search & Profile Dialog Bindings */
 document.getElementById("sidebarToggleBtn").onclick = () => {
   const layout = document.getElementById("lmsLayout");
-  if (typeof window.innerWidth === "number" && window.innerWidth <= 960) {
+  const isWideDrawer = STATE.view !== "lesson" || (typeof window.innerWidth === "number" && window.innerWidth <= 960);
+  if (isWideDrawer) {
     layout.classList.toggle("mobile-sidebar-open");
   } else {
     STATE.sidebarCollapsed = !STATE.sidebarCollapsed;
