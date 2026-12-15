@@ -37,6 +37,7 @@ function createDefaultState(pid = "p1") {
     lens: "all",
     theme: "light",
     palette: "sunset",
+    readingMode: "visual",
     heroCardIdx: 0,
     phaseFilter: "all",
     ivMode: "deck",
@@ -706,7 +707,27 @@ function renderLessonWorkspace(main) {
     ["sec-checkpoint", "Knowledge Check"]
   ];
 
+  const isVisualMode = (STATE.readingMode || "visual") === "visual";
+  const vg = (typeof LESSON_VISUAL_GUIDES !== "undefined" && LESSON_VISUAL_GUIDES[les.id]) ? LESSON_VISUAL_GUIDES[les.id] : null;
+  const modImgSrc = `./visuals/m${mod.num}.jpg`;
+
+  const renderSectionBody = (bodyHtml, idx) => {
+    if (!isVisualMode) return bodyHtml;
+    const pMatches = bodyHtml.match(/<p[\s\S]*?<\/p>/gi) || [];
+    if (pMatches.length <= 1) return bodyHtml;
+    const firstP = pMatches[0];
+    const restHtml = bodyHtml.replace(firstP, "").trim();
+    if (!restHtml) return bodyHtml;
+    return `
+      ${firstP}
+      <details class="visual-deep-dive" data-sec-idx="${idx}">
+        <summary><span>Read full deep-dive explanation</span><span class="vdd-hint">Expand</span></summary>
+        <div class="visual-deep-dive-body">${restHtml}</div>
+      </details>`;
+  };
+
   const stepperRaw = [
+    ["sec-visual", "Visual Guide"],
     ["sec-p-0", "Concepts"],
     ...(les.diagram ? [["sec-diagram", "Visual Map"]] : []),
     ...(les.codeTabs ? [["sec-code", "Code Studio"]] : []),
@@ -737,13 +758,64 @@ function renderLessonWorkspace(main) {
             <nav class="lesson-stepper" aria-label="Lesson sections">
               ${stepperItems.map(([aid, num, lbl]) => `<a href="#${aid}" class="stepper-pill"><span class="stepper-num">${num}</span><span>${escHtml(lbl)}</span></a>`).join("")}
             </nav>
-            <div class="segmented-control" role="group" aria-label="Filter role perspective notes">
-              <button type="button" class="seg-btn lens-opt ${STATE.lens === "all" ? "active" : ""}" data-focus-key="lens-all" data-lens="all">Both</button>
-              <button type="button" class="seg-btn lens-opt ${STATE.lens === "analyst" ? "active" : ""}" data-focus-key="lens-an" data-lens="analyst">Analyst</button>
-              <button type="button" class="seg-btn lens-opt ${STATE.lens === "builder" ? "active" : ""}" data-focus-key="lens-bu" data-lens="builder">Builder</button>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <div class="segmented-control" role="group" aria-label="Reading style">
+                <button type="button" class="seg-btn rmode-opt ${isVisualMode ? "active" : ""}" data-focus-key="rm-vis" data-rmode="visual">Visual Mode</button>
+                <button type="button" class="seg-btn rmode-opt ${!isVisualMode ? "active" : ""}" data-focus-key="rm-full" data-rmode="full">Full Read</button>
+              </div>
+              <div class="segmented-control" role="group" aria-label="Filter role perspective notes">
+                <button type="button" class="seg-btn lens-opt ${STATE.lens === "all" ? "active" : ""}" data-focus-key="lens-all" data-lens="all">Both</button>
+                <button type="button" class="seg-btn lens-opt ${STATE.lens === "analyst" ? "active" : ""}" data-focus-key="lens-an" data-lens="analyst">Analyst</button>
+                <button type="button" class="seg-btn lens-opt ${STATE.lens === "builder" ? "active" : ""}" data-focus-key="lens-bu" data-lens="builder">Builder</button>
+              </div>
             </div>
           </div>
         </header>
+
+        ${vg ? `
+          <section class="visual-brief-card" id="sec-visual">
+            <div class="visual-brief-top">
+              <div class="visual-brief-copy">
+                <span class="section-eyebrow">Visual Mental Model · 5-Second Overview</span>
+                <p class="visual-tldr">${fmtInline(vg.tldr)}</p>
+                <div class="visual-analogy-box">
+                  <span class="visual-analogy-tag">Everyday Analogy</span>
+                  <span>${fmtInline(vg.analogy)}</span>
+                </div>
+              </div>
+              <figure class="visual-hero-img-wrap">
+                <img src="${modImgSrc}" alt="Visual diagram for Module ${mod.num}: ${escAttr(mod.title)}" loading="lazy" onerror="this.closest('figure').style.display='none'">
+                <figcaption>Module ${mod.num} Visual Map</figcaption>
+              </figure>
+            </div>
+
+            <div class="visual-flow-strip" aria-label="Visual step-by-step flow">
+              ${vg.flow.map((st, fi) => `
+                <div class="vflow-node tone-${escAttr(st.tone || "orange")}">
+                  <span class="vflow-step">0${fi + 1}</span>
+                  <strong class="vflow-lbl">${escHtml(st.label)}</strong>
+                  <span class="vflow-sub">${escHtml(st.sub)}</span>
+                </div>
+                ${fi < vg.flow.length - 1 ? `<span class="vflow-arrow" aria-hidden="true">${ICONS.arrowRight}</span>` : ""}
+              `).join("")}
+            </div>
+
+            ${vg.beforeAfter ? `
+              <div class="before-after-grid">
+                <div class="ba-card ba-bad">
+                  <div class="ba-badge bad">Avoid This Trap</div>
+                  <h3 class="ba-title">${escHtml(vg.beforeAfter.badTitle)}</h3>
+                  <div class="ba-example">${fmtInline(vg.beforeAfter.badExample)}</div>
+                  <p class="ba-why">${fmtInline(vg.beforeAfter.badWhy)}</p>
+                </div>
+                <div class="ba-card ba-good">
+                  <div class="ba-badge good">Do This Instead</div>
+                  <h3 class="ba-title">${escHtml(vg.beforeAfter.goodTitle)}</h3>
+                  <div class="ba-example">${fmtInline(vg.beforeAfter.goodExample)}</div>
+                  <p class="ba-why">${fmtInline(vg.beforeAfter.goodWhy)}</p>
+                </div>
+              </div>` : ""}
+          </section>` : ""}
 
         <div class="prose-section">
           ${les.sections.map((sec, si) => `
@@ -753,7 +825,7 @@ function renderLessonWorkspace(main) {
                 <h2>${escHtml(sec.heading)}</h2>
               </div>
               <div class="concept-card-body">
-                ${sec.bodyHtml}
+                ${renderSectionBody(sec.bodyHtml, si)}
               </div>
             </section>`).join("")}
 
@@ -867,6 +939,15 @@ function renderLessonWorkspace(main) {
         </div>
       </aside>
     </div>`;
+
+  main.querySelectorAll(".rmode-opt").forEach(b => {
+    b.onclick = () => {
+      STATE.readingMode = b.dataset.rmode;
+      persistState();
+      preserveFocusScroll(() => renderAll());
+      notify(STATE.readingMode === "visual" ? "Visual Mode: diagrams, examples & bite-sized cards" : "Full Read Mode: expanded prose");
+    };
+  });
 
   main.querySelectorAll(".lens-opt").forEach(b => {
     b.onclick = () => {
@@ -1418,6 +1499,9 @@ function renderOverviewWorkspace(main) {
           return `
             <article class="bento-mod-card reveal-card" data-mod-num="${mod.num}">
               <span class="ghost-num" aria-hidden="true">${String(mod.num).padStart(2, "0")}</span>
+              <button type="button" class="bento-mod-thumb ov-open-btn" data-les="${nextModLes.id}" aria-label="Open Module ${mod.num}: ${escAttr(mod.title)}">
+                <img src="./visuals/m${mod.num}.jpg" alt="Visual overview of Module ${mod.num}: ${escAttr(mod.title)}" loading="lazy" onerror="this.closest('button').style.display='none'">
+              </button>
               <div class="bento-mod-top">
                 <div class="bento-mod-meta">
                   <span class="mod-num-pill">Module ${String(mod.num).padStart(2, "0")}</span>

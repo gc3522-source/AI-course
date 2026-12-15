@@ -3771,3 +3771,328 @@ dialog.clean-modal::backdrop {
 .coop-bar-fill.goal-hit {
   background: linear-gradient(90deg, #059669 0%, #34D399 100%);
 }
+
+
+/* ==========================================================================
+   VISUAL LEARNING PACK — INFOGRAPHICS, FLOW STRIPS, BEFORE/AFTER & VISUAL MODE
+   ========================================================================== */
+
+.bento-mod-thumb {
+  width: calc(100% + 52px);
+  margin: -24px -26px 4px -26px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: #FFFDF9;
+  overflow: hidden;
+  display: block;
+  aspect-ratio: 16 / 9;
+  cursor: pointer;
+}
+
+.bento-mod-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bento-mod-card:hover .bento-mod-thumb img {
+  transform: scale(1.03);
+}
+
+.visual-brief-card {
+  background: var(--bg-paper);
+  border: 1px solid var(--card-border);
+  border-radius: 22px;
+  padding: 26px 28px;
+  box-shadow: var(--shadow-paper);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  animation: sheetEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (max-width: 680px) {
+  .visual-brief-card {
+    padding: 20px 18px;
+    border-radius: 16px;
+  }
+}
+
+.visual-brief-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  gap: 22px;
+  align-items: center;
+}
+
+@media (max-width: 820px) {
+  .visual-brief-top {
+    grid-template-columns: 1fr;
+  }
+}
+
+.visual-tldr {
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-size: 1.18rem;
+  font-weight: 800;
+  line-height: 1.38;
+  color: var(--ink-heading);
+  margin: 4px 0 14px;
+}
+
+.visual-analogy-box {
+  padding: 13px 16px;
+  border-radius: 14px;
+  background: var(--grad-soft);
+  border: 1px solid var(--sage-border);
+  font-size: 0.9rem;
+  line-height: 1.56;
+  color: var(--ink-body);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.visual-analogy-tag {
+  font-size: 0.69rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--sage-ink);
+}
+
+.visual-hero-img-wrap {
+  margin: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #FFFDF9;
+  box-shadow: 0 8px 24px -10px rgba(28, 25, 23, 0.14);
+}
+
+.visual-hero-img-wrap img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.visual-hero-img-wrap figcaption {
+  padding: 7px 12px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  background: var(--bg-subtle);
+  border-top: 1px solid var(--border);
+  text-align: center;
+}
+
+/* Colorful 4-Step Visual Flow Strip */
+.visual-flow-strip {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px 2px;
+}
+
+@media (max-width: 720px) {
+  .visual-flow-strip {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .vflow-arrow {
+    display: none;
+  }
+}
+
+.vflow-node {
+  flex: 1 1 0;
+  min-width: 120px;
+  border-radius: 14px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+}
+
+.vflow-node.tone-orange {
+  background: linear-gradient(135deg, #FFF3E8 0%, #FFFBF7 100%);
+  border-color: #FDBA8C;
+}
+.vflow-node.tone-slate {
+  background: linear-gradient(135deg, #EEF2FF 0%, #F8FAFC 100%);
+  border-color: #C7D2FE;
+}
+.vflow-node.tone-amber {
+  background: linear-gradient(135deg, #FFFBEB 0%, #FFFDF7 100%);
+  border-color: #FDE68A;
+}
+.vflow-node.tone-ok {
+  background: linear-gradient(135deg, #ECFDF5 0%, #F7FEFA 100%);
+  border-color: #A7F3D0;
+}
+
+:root[data-theme="dark"] .vflow-node.tone-orange { background: var(--sage-soft); border-color: var(--sage-border); }
+:root[data-theme="dark"] .vflow-node.tone-slate  { background: var(--slate-soft); border-color: var(--slate-border); }
+:root[data-theme="dark"] .vflow-node.tone-amber  { background: var(--ochre-soft); border-color: var(--ochre-border); }
+:root[data-theme="dark"] .vflow-node.tone-ok     { background: var(--ok-soft); border-color: var(--ok-border); }
+
+.vflow-step {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.69rem;
+  font-weight: 800;
+  color: var(--sage-ink);
+}
+
+.vflow-lbl {
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: var(--ink-heading);
+}
+
+.vflow-sub {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+}
+
+.vflow-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sage);
+  flex: none;
+}
+
+/* Concrete Before vs After Real-World Example Cards */
+.before-after-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 740px) {
+  .before-after-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ba-card {
+  border-radius: 16px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.ba-card.ba-bad {
+  background: linear-gradient(135deg, var(--clay-soft) 0%, var(--bg-paper) 100%);
+  border: 1px solid var(--clay-border);
+}
+
+.ba-card.ba-good {
+  background: linear-gradient(135deg, var(--ok-soft) 0%, var(--bg-paper) 100%);
+  border: 1px solid var(--ok-border);
+}
+
+.ba-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  font-size: 0.69rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.ba-badge.bad {
+  background: var(--clay);
+  color: #FFFFFF;
+}
+
+.ba-badge.good {
+  background: var(--ok);
+  color: #FFFFFF;
+}
+
+.ba-title {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--ink-heading);
+}
+
+.ba-example {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-paper);
+  border: 1px solid var(--border);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 0.79rem;
+  line-height: 1.5;
+  color: var(--ink-heading);
+  word-break: break-word;
+}
+
+.ba-why {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.52;
+  color: var(--ink-muted);
+}
+
+/* Collapsible Deep-Dive Drawer in Visual Mode */
+.visual-deep-dive {
+  margin-top: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+  overflow: hidden;
+}
+
+.visual-deep-dive summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 10px 14px;
+  font-size: 0.83rem;
+  font-weight: 700;
+  color: var(--sage-ink);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  transition: background 0.15s;
+}
+
+.visual-deep-dive summary::-webkit-details-marker {
+  display: none;
+}
+
+.visual-deep-dive summary:hover {
+  background: var(--bg-subtle);
+}
+
+.vdd-hint {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--bg-paper);
+  border: 1px solid var(--border);
+  color: var(--ink-muted);
+}
+
+.visual-deep-dive[open] .vdd-hint {
+  display: none;
+}
+
+.visual-deep-dive-body {
+  padding: 14px 16px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-paper);
+}
