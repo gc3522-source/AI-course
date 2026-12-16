@@ -5,7 +5,7 @@ const CURRICULUM_PART_1 = [
     id: "m1",
     num: 1,
     title: "LLM Mechanics, Token Economics & Prompt Caching",
-    subtitle: "How language models process tokens, delegate deterministic math to tools, route across model tiers, and reuse KV-caches to cut cost by 90%.",
+    subtitle: "How language models process tokens, delegate deterministic math to tools, route across model tiers, and reuse KV-caches to cut cost by up to 90-95%.",
     sourceBasis: "Anthropic API Curriculum & AI Fluency 4D Framework",
     lessons: [
       {
@@ -19,13 +19,13 @@ const CURRICULUM_PART_1 = [
           {
             heading: "From Raw Text to Token Vectors",
             bodyHtml: `<p>Claude never reads words or spreadsheets directly. A <strong>tokenizer</strong> slices input text into sub-word chunks called <em>tokens</em> (roughly three-quarters of an English word, whereas numbers, timestamps, and CSV commas split into many small fragments). Each token ID maps to a learned numeric vector, and a stack of <strong>Transformer self-attention layers</strong> lets every token inspect earlier tokens in the window to connect related ideas—such as linking a pronoun to a table alias twenty lines above.</p>
-            <p>At the end of the network, the model assigns a probability to every token in its vocabulary and <strong>samples</strong> the next token. Because pretraining rewarded <em>plausible text continuation</em> across trillions of documents, bare token generation has no built-in calculator or truth lookup. Even if you set API <code>temperature: 0</code> (greedy decoding, which is not exposed in <code>claude.ai</code> and cannot be combined with Extended Thinking), predicting a 7-digit division token-by-token is still statistical estimation, not computation.</p>`
+            <p>At the end of the network, the model assigns a probability to every token in its vocabulary and <strong>samples</strong> the next token. Because pretraining rewarded <em>plausible text continuation</em> across trillions of documents, bare token generation has no built-in calculator or truth lookup. Turning randomness down does not change this: older models let you set <code>temperature: 0</code>, while newer Claude models (and the <code>2026-10-21</code> API version) no longer accept sampling settings at all. Either way, predicting a 7-digit division token-by-token is still statistical estimation, not computation.</p>`
           },
           {
             heading: "Extended Thinking and Deterministic Tool Grounding",
             bodyHtml: `<p>Two mechanisms bridge the gap between probabilistic text and reliable engineering:</p>
             <ul>
-              <li><strong>Extended Thinking:</strong> Allocates dedicated reasoning tokens before the visible response so Claude can plan edge cases—such as checking whether net revenue excludes refunds or test accounts—prior to generating code.</li>
+              <li><strong>Extended Thinking:</strong> Allocates dedicated reasoning tokens before the visible response (on current models this is <em>adaptive</em>: Claude decides how much to think, and an <code>effort</code> setting controls depth) so Claude can plan edge cases—such as checking whether net revenue excludes refunds or test accounts—prior to generating code.</li>
               <li><strong>Tool Use (Function Calling):</strong> Instead of guessing an answer, Claude pauses prose generation and emits a structured JSON payload requesting an external tool (such as a Python code sandbox, DuckDB/Postgres SQL engine, or search API). The host application executes that tool deterministically, appends the exact result into Claude's <strong>context window</strong> (its active working RAM), and lets Claude synthesize verified facts.</li>
             </ul>`
           }
@@ -33,7 +33,7 @@ const CURRICULUM_PART_1 = [
         diagram: {
           caption: "Figure 1.1 — Select any stage in a single agentic turn to inspect how deterministic tools ground probabilistic models.",
           stages: [
-            { label: "Input + Schema", sub: "Tokenized into RAM", tone: "slate", detail: "System instructions, conversation turns, and table schemas are sliced into token IDs inside the active context window." },
+            { label: "Input + Schema", sub: "Tokenized into context", tone: "slate", detail: "System instructions, conversation turns, and table schemas are sliced into token IDs inside the active context window." },
             { label: "Extended Thinking", sub: "Plans edge cases", tone: "ochre", detail: "Internal reasoning tokens evaluate ambiguity, join cardinality, and required filters before choosing an action." },
             { label: "Tool Call JSON", sub: "Requests SQL / Python", tone: "clay", detail: "Claude emits a typed JSON request (for example, `execute_sql`) rather than estimating arithmetic in prose." },
             { label: "Deterministic Run", sub: "Exact engine output", tone: "sage", detail: "The database or Python runtime computes exact results (or returns an error traceback) and appends them to context." },
@@ -45,15 +45,15 @@ const CURRICULUM_PART_1 = [
         checkpoint: {
           question: "A stakeholder pastes 1,200 invoice rows into a chat window with code execution disabled and asks for the median and standard deviation. Why is the response unsafe to report?",
           options: [
-            "Without a code or SQL tool call, the model samples plausible digit tokens rather than running exact mathematical computation.",
-            "Attention layers ignore numeric characters after the first 200 tokens.",
-            "Language models automatically round every decimal to the nearest integer."
+            "The 1,200 rows overflow the context window, so Claude silently drops most rows before it calculates.",
+            "Claude computes the statistics exactly, but rounds the results, so only the decimals are unreliable.",
+            "With no code or SQL tool, the model predicts plausible digits instead of computing the statistics."
           ],
-          answerIdx: 0,
+          answerIdx: 2,
           explanation: "Without tool execution, every digit in the reply is predicted probabilistically from text patterns rather than computed by a math runtime."
         },
         tryIt: [
-          "Upload a 25-row CSV to claude.ai with Analysis/Code Execution enabled and inspect the Python script Claude runs behind the scenes instead of calculating in text.",
+          "Upload a 25-row CSV to claude.ai with Code execution turned on (Settings > Capabilities) and inspect the Python Claude runs instead of calculating in text.",
           "Give Claude a 1-paragraph policy wrapped in <policy> tags and ask a question whose answer is intentionally absent, instructing it to return INSUFFICIENT_DATA rather than guessing."
         ],
         takeaway: "Never use token prediction as a calculator; pair Extended Thinking for edge-case planning with Tool Use for deterministic computation."
@@ -64,12 +64,12 @@ const CURRICULUM_PART_1 = [
         type: "Applied",
         duration: "7 min",
         xp: 30,
-        lead: "Top industry courses teach two operational skills most self-taught users miss: routing workloads across model tiers and ordering prompts so KV-cache reuse slashes API costs by up to 90%.",
+        lead: "Top industry courses teach two operational skills most self-taught users miss: routing workloads across model tiers and ordering prompts so KV-cache reuse slashes API costs by up to 90-95%.",
         sections: [
           {
             heading: "Prompt Caching and Prefix Ordering",
             bodyHtml: `<p>Every time you send a 40-page database schema or documentation bundle to an LLM API, the model computes key-value attention matrices (<strong>KV-cache</strong>) across those tokens. If you place dynamic text (such as the current timestamp or the user's question) at the <em>top</em> of your prompt and static instructions below it, the cache invalidates on every single request—forcing you to pay full price and full latency repeatedly.</p>
-            <p>Anthropic's <strong>Prompt Caching</strong> caches matching static prefixes across requests—think of it like keeping your reference textbook open to Chapter 4 on your desk instead of re-reading Chapters 1–4 from scratch before every question. By structuring prompts strictly from <strong>most static to most dynamic</strong> (<code>Tools -&gt; System Rules -&gt; Database Schema -&gt; Few-Shot Examples -&gt; User Query</code>), cached input tokens cost up to <strong>90% less</strong> and reduce time-to-first-token by up to <strong>75%</strong>.</p>`
+            <p>Anthropic's <strong>Prompt Caching</strong> caches matching static prefixes across requests—think of it like keeping your reference textbook open to Chapter 4 on your desk instead of re-reading Chapters 1–4 from scratch before every question. By structuring prompts strictly from <strong>most static to most dynamic</strong> (<code>Tools -&gt; System Rules -&gt; Database Schema -&gt; Few-Shot Examples -&gt; User Query</code>), cached input tokens are billed at <strong>0.1x</strong> the normal input price (<strong>90% less</strong>; the newest Opus and Sonnet models bill cache reads at 0.05x), and Anthropic reports up to <strong>85%</strong> lower latency on long prompts. The first request pays a small premium to write the cache (1.25x for the default 5-minute lifetime, 2x for 1 hour), and every cache hit resets the timer.</p>`
           },
           {
             heading: "Model Tiering & Anthropic's 4D Fluency Framework",
@@ -104,9 +104,11 @@ Database Schema (15,000 tokens):
             label: "Cache-Optimal Prefix Order",
             lang: "Python",
             code: `# GOOD: Static system rules + 15,000-token schema sit in a fixed cached prefix.
-# Subsequent team queries reuse the KV cache -> ~90% cheaper, ~75% faster!
+# Subsequent team queries reuse the KV cache -> ~95% cheaper input on Sonnet 5.5
+# (90% on older models), faster first token.
 response = client.messages.create(
-    model="claude-sonnet-4-6",
+    model="claude-sonnet-5-5",
+    max_tokens=16000,
     system=[
         {
             "type": "text",
@@ -123,18 +125,18 @@ response = client.messages.create(
         checkpoint: {
           question: "Why does placing `Current time: 09:42:17` at the very top of a 20,000-token system prompt hurt production agent performance?",
           options: [
-            "Prompt caching matches exact token prefixes from the start; changing token #4 invalidates the cache for all 19,996 tokens that follow.",
-            "Claude refuses to read schemas placed after timestamps.",
-            "Timestamps disable JSON output formatting."
+            "Claude treats the first line as most important, so the timestamp pushes the schema rules down.",
+            "The cache matches from the first token, so a new timestamp makes all 20,000 tokens a miss.",
+            "A cached prefix expires every second when it contains a clock time, so it is always rebuilt."
           ],
-          answerIdx: 0,
+          answerIdx: 1,
           explanation: "KV-cache reuse depends on an identical leading token prefix. Dynamic values belong at the end of the prompt or in user messages."
         },
         tryIt: [
           "Audit ten tasks from your weekly workflow using the 4D Delegation lens: sort them into Deterministic Script, AI Draft + Human Verify, and Human-Only.",
           "Compare token density by pasting a 10-row JSON payload vs. a compact 10-row Markdown/CSV schema summary."
         ],
-        takeaway: "Order prompts from static to dynamic to unlock 90% Prompt Caching savings, and route bulk classification to Haiku while keeping complex synthesis on Sonnet/Opus."
+        takeaway: "Order prompts from static to dynamic to unlock up to 90-95% Prompt Caching savings, and route bulk classification to Haiku while keeping complex synthesis on Sonnet/Opus."
       },
       {
         id: "1.3",
@@ -155,16 +157,16 @@ response = client.messages.create(
           }
         ],
         labId: "wb-tokens-cache",
-        analystCallout: "Notice in the workbench how sending schema headers + a Python/SQL tool query uses 98% fewer tokens than pasting raw CSV extracts into chat.",
+        analystCallout: "Notice in the workbench how sending schema headers + a Python/SQL tool query uses over 99% fewer tokens (about 200 vs 50,000) than pasting raw CSV extracts into chat.",
         builderCallout: "In multi-turn agents, tool definitions sit at the very front of the KV prefix—avoid dynamically adding or shuffling tool lists mid-session so the tool cache stays warm.",
         checkpoint: {
           question: "You need to categorize 40,000 short support tickets into 8 churn reasons using a 4,000-token rubric. Which setup offers the best accuracy-to-cost ratio?",
           options: [
-            "Paste all 40,000 tickets into one giant Opus prompt.",
-            "Cache the 4,000-token rubric + few-shot examples in the static prefix, batch tickets through Haiku with structured JSON output, and audit a stratified sample.",
-            "Re-send the 4,000-token rubric after each ticket text with no caching."
+            "Cache the rubric as a static prefix, run tickets through Haiku with JSON output, audit a sample.",
+            "Paste all 40,000 tickets into one Opus prompt so the strongest model sees every ticket at once.",
+            "Send each ticket to Opus with the full rubric and no caching, because accuracy beats cost."
           ],
-          answerIdx: 1,
+          answerIdx: 0,
           explanation: "Static prefix caching eliminates 90% of rubric input cost, Haiku handles high-volume classification rapidly, and sample auditing ensures quality."
         },
         tryIt: [
@@ -191,7 +193,7 @@ response = client.messages.create(
         sections: [
           {
             heading: "Preventing Context Rot with Structural XML Tags",
-            bodyHtml: `<p>Even with large 200k–1M token context windows, stuffing twenty marginally relevant documents into a conversation causes <strong>Context Rot</strong> (often called the <em>lost-in-the-middle</em> effect): attention spreads thinly across noise, and subtle constraints get missed. High signal-to-noise always beats brute-force dumping.</p>
+            bodyHtml: `<p>Even with large 200k–1M token context windows, stuffing twenty marginally relevant documents into a conversation causes <strong>Context Rot</strong>: as the window fills, the model recalls any single detail less reliably, attention spreads thinly across noise, and subtle constraints get missed. A close cousin is the <em>lost-in-the-middle</em> effect, where facts buried mid-prompt are used less than facts near the start or end. High signal-to-noise always beats brute-force dumping.</p>
             <p>Within a prompt, Claude responds particularly well to semantic <strong>XML tags</strong> such as <code>&lt;schema&gt;</code>, <code>&lt;metric_definitions&gt;</code>, and <code>&lt;untrusted_ticket&gt;</code>. Think of XML tags like separate named tabs in a spreadsheet workbook—they draw unambiguous boundaries between standing instructions, database column lists (<strong>DDL</strong>), and raw user text.</p>`
           },
           {
@@ -219,11 +221,11 @@ response = client.messages.create(
         checkpoint: {
           question: "Storing a reusable 6-step SQL data-cleaning playbook that loads only when a user asks to audit a dataset is an example of which memory type?",
           options: [
-            "Procedural Memory",
-            "Raw Tokenizer Vocabulary",
-            "GPU Register Cache"
+            "Semantic memory",
+            "Episodic memory",
+            "Procedural memory"
           ],
-          answerIdx: 0,
+          answerIdx: 2,
           explanation: "Procedural memory captures 'how to execute a repeatable skill,' distinct from semantic facts ('what our columns mean') and episodic history ('what happened last Tuesday')."
         },
         tryIt: [
@@ -293,9 +295,11 @@ class ChurnTicketExtract(BaseModel):
             lang: "SQL",
             code: `-- Once unstructured tickets are extracted into structured_tickets,
 -- you can quantify exact ARR impact instead of guessing from anecdotes!
+-- Assumes one extracted ticket per account; dedupe first if an account
+-- has several, or SUM(mrr_cents) counts its revenue more than once.
 SELECT
   t.primary_reason,
-  COUNT(DISTINCT t.ticket_id) AS churned_accounts,
+  COUNT(DISTINCT t.account_id) AS churned_accounts,
   ROUND(SUM(s.mrr_cents) * 12 / 100.0, 2) AS lost_arr_usd
 FROM structured_tickets t
 INNER JOIN subscriptions s ON t.account_id = s.account_id
@@ -309,11 +313,11 @@ ORDER BY lost_arr_usd DESC;`
         checkpoint: {
           question: "When extracting structured columns from messy customer emails into a SQL table, why should every enum schema include `'unspecified'` / `null` AND a verbatim `evidence_quote` column?",
           options: [
-            "So the model isn't forced to invent a category when evidence is absent, and humans can audit extracted claims against source text.",
-            "Because SQL databases reject tables with fewer than five text columns.",
-            "To increase token consumption."
+            "Together they guarantee valid JSON, and valid JSON proves every extracted label is correct.",
+            "So the model never has to invent a label, and humans can check each label against the source.",
+            "They let Claude skip hard emails, and skipped emails are not billed, so extraction costs less."
           ],
-          answerIdx: 0,
+          answerIdx: 1,
           explanation: "Forced classification without an escape hatch guarantees fabricated labels on vague emails; verbatim quotes make spot-auditing effortless."
         },
         tryIt: [
@@ -335,16 +339,16 @@ ORDER BY lost_arr_usd DESC;`
           }
         ],
         labId: "wb-unstructured-extract",
-        analystCallout: "Notice Ticket #3 ('Closing our London subsidiary next month') mentions zero product complaints—without a nullable/unspecified escape hatch, naive classifiers mislabel it as a product bug!",
+        analystCallout: "Notice Ticket #3 ('Our office is closing next month, so we will not renew.') mentions zero product complaints—without a nullable/unspecified escape hatch, naive classifiers force a product label like missing_feature onto it!",
         builderCallout: "In production pipelines, store a hash of the extraction prompt + schema version alongside every extracted row so you know which rows to backfill when taxonomy enums evolve.",
         checkpoint: {
           question: "After extracting 10,000 support tickets into a structured table with Haiku, what is the fastest way to verify extraction quality before presenting to executives?",
           options: [
-            "Assume 100% accuracy because JSON parsed without syntax errors.",
-            "Pull a stratified random sample of ~50–100 rows across categories and compare `primary_reason` against `evidence_quote` and raw text to measure precision.",
-            "Re-run the exact same prompt ten times at high temperature."
+            "Sample about 10 rows per category and compare each label with its quote and the raw text.",
+            "Trust the table: all 10,000 rows parsed as valid JSON with zero schema errors.",
+            "Run the same prompt a second time and accept the labels if both runs mostly agree."
           ],
-          answerIdx: 1,
+          answerIdx: 0,
           explanation: "Valid JSON syntax only proves structural compliance, not semantic truth; stratified sample auditing against `evidence_quote` measures real classification precision."
         },
         tryIt: [
@@ -372,7 +376,7 @@ ORDER BY lost_arr_usd DESC;`
           {
             heading: "The Three-Way Retrieval Decision Matrix",
             bodyHtml: `<ul>
-              <li><strong>Long Context + Prompt Caching (Under ~150 pages / stable corpus):</strong> If your entire handbook, schema, or quarterly report bundle fits comfortably in the context window, skip vector databases altogether! Load it directly with Prompt Caching for simpler architecture and zero chunk-splitting loss.</li>
+              <li><strong>Long Context + Prompt Caching (Under ~200K tokens, about 500 pages / stable corpus):</strong> If your entire handbook, schema, or quarterly report bundle fits comfortably in the context window, skip vector databases altogether! Load it directly with Prompt Caching for simpler architecture and zero chunk-splitting loss.</li>
               <li><strong>RAG — Retrieval-Augmented Generation (Thousands of unstructured docs):</strong> When searching across 50,000 wiki pages, contracts, or SEC filings, an index retrieves only the top 5–20 relevant passages per query and injects them into context with citations.</li>
               <li><strong>Text-to-SQL / Semantic Layer (Quantitative aggregations):</strong> <em>Never</em> use chunked vector RAG to answer "What was total Q3 revenue across 2 million orders?" Top-10 retrieved text chunks cannot sum 2 million rows—quantitative questions require SQL/Python over structured tables!</li>
             </ul>`
@@ -385,7 +389,7 @@ ORDER BY lost_arr_usd DESC;`
         diagram: {
           caption: "Figure 3.1 — Routing user questions to the right data retrieval mechanism.",
           stages: [
-            { label: "Small Corpus (<150p)", sub: "Cached Long Context", tone: "ochre", detail: "Skip vector DB complexity; place full docs in a cached prefix so Claude sees cross-page relationships intact." },
+            { label: "Small Corpus (<500p)", sub: "Cached Long Context", tone: "ochre", detail: "Skip vector DB complexity; place full docs in a cached prefix so Claude sees cross-page relationships intact." },
             { label: "Large Doc Library", sub: "Hybrid RAG Pipeline", tone: "slate", detail: "Combine dense vector embeddings (meaning) + BM25 (exact keywords/IDs) across thousands of unstructured files." },
             { label: "Structured Tables", sub: "Governed SQL / Python", tone: "sage", detail: "Totals, averages, joins, and trends across tabular records must execute via deterministic SQL or Pandas." },
             { label: "Mixed Investigation", sub: "Agentic Hybrid Loop", tone: "clay", detail: "An agent queries SQL to spot a Tuesday dip, then searches incident docs via RAG to find Tuesday's outage post-mortem." }
@@ -396,11 +400,11 @@ ORDER BY lost_arr_usd DESC;`
         checkpoint: {
           question: "An executive asks an internal assistant: 'Calculate exact YoY gross margin across our 4.2 million order rows, and summarize any supplier contract clauses mentioning force majeure.' Which architecture works?",
           options: [
-            "Embed all 4.2 million CSV rows as vector chunks and retrieve the top 5 chunks.",
-            "Route the gross-margin calculation to a governed SQL tool, and route the supplier contract search to Hybrid RAG (Vector + BM25).",
-            "Use keyword search alone to calculate gross margin percentages."
+            "Embed the order rows and the contracts in one vector index, then let Claude total the top-ranked chunks.",
+            "Paste the contracts and a CSV export of every order into one cached long-context prompt and ask for both.",
+            "Send the margin math to SQL over the order table, and search the contracts with hybrid RAG (vector + BM25)."
           ],
-          answerIdx: 1,
+          answerIdx: 2,
           explanation: "Quantitative full-table aggregations belong in SQL; unstructured clause lookup across contracts belongs in Hybrid RAG."
         },
         tryIt: [
@@ -418,8 +422,8 @@ ORDER BY lost_arr_usd DESC;`
         sections: [
           {
             heading: "The Orphaned-Chunk Problem & Contextual Retrieval",
-            bodyHtml: `<p>Suppose you split ten quarterly earnings PDFs into 400-token chunks. One chunk reads: <em>"Quarterly revenue grew by 3% over the previous period, driven by enterprise seats."</em> Notice what vanished when the page was sliced: <strong>which company</strong> and <strong>which quarter</strong>! When a user asks for <em>"ACME Corp Q2 2026 revenue growth,"</em> neither vector search nor BM25 knows that chunk belongs to ACME Corp Q2 2026.</p>
-            <p>Anthropic's <strong>Contextual Retrieval</strong> solves this at indexing time: pass the full document in a <em>prompt-cached</em> prefix and have Haiku prepend a 1–2 sentence header to every chunk before indexing (e.g., <code>[Context: From ACME Corp Q2 2026 10-Q filing, Revenue section.]</code>). Indexing that enriched chunk in <strong>both Vector Embeddings and BM25</strong>, followed by a <strong>Reranker</strong> (scoring top-150 candidates down to the best 15), reduces retrieval failures by <strong>67%</strong>!</p>`
+            bodyHtml: `<p>Suppose you split ten quarterly earnings PDFs into 400-token chunks. One chunk reads: <em>"Quarterly revenue grew by 3% over the previous period, driven by enterprise seats."</em> Notice what vanished when the page was sliced: <strong>which company</strong> and <strong>which quarter</strong>! When a user asks for <em>"ACME Corp Q2 2023 revenue growth,"</em> neither vector search nor BM25 knows that chunk belongs to ACME Corp Q2 2023.</p>
+            <p>Anthropic's <strong>Contextual Retrieval</strong> solves this at indexing time: pass the full document in a <em>prompt-cached</em> prefix and have Haiku prepend a 1–2 sentence header to every chunk before indexing (e.g., <code>[Context: From ACME Corp Q2 2023 10-Q filing, Revenue section.]</code>). Indexing that enriched chunk in <strong>both Vector Embeddings and BM25</strong>, followed by a <strong>Reranker</strong> (scoring top-150 candidates down to the best 20), reduces top-20 retrieval failures by <strong>67%</strong> (5.7% &rarr; 1.9% in Anthropic's tests)!</p>`
           },
           {
             heading: "From Static RAG to Agentic RAG",
@@ -430,7 +434,7 @@ ORDER BY lost_arr_usd DESC;`
                 <tr><td><strong>Vector Embeddings</strong></td><td>Finds passages in the same conceptual neighborhood</td><td>Misses synonyms if disabled (<em>"churn"</em> vs. <em>"account termination"</em>)</td></tr>
                 <tr><td><strong>BM25 Keyword Index</strong></td><td>Smart <code>Ctrl+F</code> weighting rare exact tokens</td><td>Dense vectors blur exact SKUs, SQL column names, and error codes (<code>ERR-884</code>)</td></tr>
                 <tr><td><strong>Contextual Headers</strong></td><td>Stamps <code>[Company, Doc, Quarter]</code> onto every split chunk</td><td>Orphaned paragraphs confuse Q1 2025 numbers with Q3 2026 numbers</td></tr>
-                <tr><td><strong>RRF + Reranker</strong></td><td>Merges both lists and scores the top-15 passages carefully</td><td>Relevant technical passage stays buried at rank #18 behind generic intros</td></tr>
+                <tr><td><strong>RRF + Reranker</strong></td><td>Merges both lists, re-scores the shortlist carefully, and keeps the best</td><td>Relevant technical passage stays buried at rank #64 of 150, cut from the top 20</td></tr>
               </tbody>
             </table></div>`
           }
@@ -439,7 +443,7 @@ ORDER BY lost_arr_usd DESC;`
           {
             label: "Orphaned Naive Chunk",
             lang: "Text",
-            code: `# Raw Chunk #42 (Stripped of document title & section header!):
+            code: `# Raw Chunk #17 (Stripped of document title & section header!):
 "Net retention fell 420 bps due to delayed renewals in the DACH region,
 while self-serve signups remained flat."
 # Fails query: "What happened to VeloCloud's Q3 2026 net retention?"`
@@ -458,19 +462,19 @@ enriched_chunk = contextual_prefix + raw_chunk
 vec_hits  = vector_index.search(query, top_k=75)   # Semantic meaning
 bm25_hits = bm25_index.search(query, top_k=75)     # Exact terms ("VeloCloud", "Q3 2026", "420 bps")
 fused     = reciprocal_rank_fusion(vec_hits, bm25_hits)
-top_chunks = reranker.rerank(query, fused, top_n=12)`
+top_chunks = reranker.rerank(query, fused, top_n=20)  # keep the best 20 of up to 150`
           }
         ],
         analystCallout: "Whenever you use AI research tools or internal RAG bots, verify citations directly: check the date and entity header of the cited passage to confirm the bot didn't pull a 2023 policy chunk for a 2026 question.",
-        builderCallout: "Because the full document stays identical while generating contextual headers for all 80 chunks in that file, Prompt Caching makes Contextual Retrieval indexing remarkably cheap (<$1 per million document tokens with Haiku).",
+        builderCallout: "Because the full document stays identical while generating contextual headers for all 80 chunks in that file, Prompt Caching makes Contextual Retrieval indexing remarkably cheap (Anthropic estimated about $1.02 per million document tokens with Haiku, paid once).",
         checkpoint: {
           question: "What problem does Anthropic's Contextual Retrieval specifically solve prior to embedding and BM25 indexing?",
           options: [
-            "It restores document-level identity (entity, date, section) to split chunks that would otherwise read as ambiguous orphan sentences.",
-            "It deletes all numbers from financial PDFs.",
-            "It replaces SQL databases with text files."
+            "It re-sorts the retrieved chunks at question time, so the most relevant passage lands at the top of the prompt.",
+            "It swaps embeddings for exact keyword matching, so product codes and error IDs stop being blurred together.",
+            "It stamps each chunk with its source (company, date, section), so a lone sentence is no longer ambiguous."
           ],
-          answerIdx: 0,
+          answerIdx: 2,
           explanation: "Prepending concise document-level context to each chunk prevents orphaned passages and dramatically boosts both semantic and BM25 recall."
         },
         tryIt: [
@@ -497,9 +501,9 @@ top_chunks = reranker.rerank(query, fused, top_n=12)`
         checkpoint: {
           question: "Your RAG assistant fails on queries containing exact product codes like `SKU-7741-X` even though semantic questions work well. What is the highest-leverage fix?",
           options: [
-            "Increase generation temperature to 1.0.",
-            "Add BM25 lexical search alongside vector embeddings (Hybrid Search) with Reciprocal Rank Fusion and reranking.",
-            "Shorten the user's query by stripping product codes."
+            "Switch to a larger embedding model with more dimensions so it can tell look-alike codes apart.",
+            "Add BM25 keyword search next to the embeddings (hybrid search), merge both lists, then rerank.",
+            "Tell Claude in the answer prompt to double-check every product code before it responds."
           ],
           answerIdx: 1,
           explanation: "BM25 matches exact rare identifier tokens (`SKU-7741-X`) that dense embedding compression blurs."
@@ -532,7 +536,7 @@ top_chunks = reranker.rerank(query, fused, top_n=12)`
             <ol>
               <li><strong>One-to-Many Join Fan-Out:</strong> Joining <code>orders</code> (1 row per order, <em>grain</em> = order) to <code>order_items</code> or <code>promo_touches</code> (multiple rows per order) and running <code>SUM(orders.total_usd)</code> multiplies an order's value once per child row—while an <code>INNER JOIN</code> simultaneously drops orders with zero promos! Always check <strong>cardinality</strong> (<code>COUNT(*) vs COUNT(DISTINCT key)</code>) and pre-aggregate child tables inside a CTE (<code>WITH ... AS</code> step) before joining.</li>
               <li><strong>Missing Zero-Activity Periods in Time-Series:</strong> Grouping directly on an events table omits quiet months where zero events occurred, causing <code>LAG(mau, 1)</code> to silently compare March against January instead of February! Always <code>LEFT JOIN</code> onto an unbroken <strong>Calendar Spine</strong> with <code>COALESCE(val, 0)</code>.</li>
-              <li><strong>Simpson's Paradox (Denominator Mix Shift):</strong> Blended conversion jumps +20% even while Desktop and Mobile conversion both drop—because a low-converting paid-ad channel paused and shrank the visitor denominator!</li>
+              <li><strong>Simpson's Paradox (Denominator Mix Shift):</strong> Blended conversion jumps from 3.0% to 4.5% even while Desktop and Mobile conversion both drop—because a low-converting paid-ad channel paused and shrank the visitor denominator!</li>
             </ol>`
           },
           {
@@ -583,11 +587,11 @@ SELECT
         checkpoint: {
           question: "After joining `accounts` ($2.0M total ARR) to `support_tickets` via `INNER JOIN`, your query reports $5.1M ARR. Which two defects occurred?",
           options: [
-            "Accounts with multiple tickets had ARR multiplied (fan-out), and accounts with zero tickets were dropped by INNER JOIN.",
-            "SQL cannot sum decimal currencies accurately.",
-            "GROUP BY sorted rows in reverse chronological order."
+            "The tickets table's own amount column was summed into ARR, and accounts without tickets were counted twice.",
+            "Accounts with several tickets had ARR multiplied (fan-out), and accounts with zero tickets were dropped.",
+            "Accounts with several tickets had ARR multiplied (fan-out), while INNER JOIN kept every ticketless account."
           ],
-          answerIdx: 0,
+          answerIdx: 1,
           explanation: "1-to-many join fan-out inflates multi-ticket accounts while INNER JOIN silently erases healthy zero-ticket customers."
         },
         tryIt: [
@@ -607,15 +611,15 @@ SELECT
             heading: "Using Claude with EXPLAIN ANALYZE to Fix Slow Queries",
             bodyHtml: `<p>AI-generated queries often work on a 500-row sample yet time out (or rack up a $400 BigQuery/Snowflake scan bill!) on a 500-million-row production table. Two classic performance anti-patterns to have Claude audit via <code>EXPLAIN ANALYZE</code>:</p>
             <ul>
-              <li><strong>Broken SARGability / Partition Pruning:</strong> Writing <code>WHERE YEAR(created_at) = 2026</code> or <code>WHERE DATE(event_ts) = '2026-11-01'</code> wraps the indexed/partitioned column in a function—forcing the database to scan <em>every row in history</em>! Rewrite as a clean range: <code>WHERE event_ts >= '2026-11-01' AND event_ts < '2026-11-02'</code>.</li>
-              <li><strong>Late Filtering &amp; <code>SELECT *</code> on Columnar Warehouses:</strong> In Snowflake, BigQuery, and Parquet/DuckDB, billing and I/O scale by columns read. Project only required columns and push date filters into the earliest CTE.</li>
+              <li><strong>Broken SARGability / Partition Pruning:</strong> Writing <code>WHERE YEAR(created_at) = 2026</code> or <code>WHERE DATE(event_ts) = '2026-11-01'</code> wraps the indexed/partitioned column in a function—in Postgres or MySQL that hides the column from its index and partition pruning, forcing a scan of <em>every row in history</em>! (BigQuery can still prune a few simple wrappers such as <code>DATE()</code>, but a raw range prunes in every engine.) Rewrite as a clean range: <code>WHERE event_ts >= '2026-11-01' AND event_ts < '2026-11-02'</code>.</li>
+              <li><strong>Late Filtering &amp; <code>SELECT *</code> on Columnar Warehouses:</strong> In columnar engines (Snowflake, BigQuery, Parquet/DuckDB), I/O scales with the columns read, and BigQuery on-demand pricing bills by bytes scanned. Project only required columns and push date filters into the earliest CTE.</li>
             </ul>`
           },
           {
             heading: "Non-CLI Parity: Catching Silent Traps in Excel & Tableau / Power BI",
             bodyHtml: `<p>Over half of Data Analyst roles operate primarily in spreadsheets and BI tools alongside <code>claude.ai</code>. The exact same grain traps appear in visual tools:</p>
             <ul>
-              <li><strong>Excel / Google Sheets:</strong> <code>XLOOKUP</code> and <code>VLOOKUP</code> return only the <em>first</em> matching row—if an order has 3 partial refunds in a Refunds tab, <code>XLOOKUP</code> silently drops refunds #2 and #3 (use <code>SUMIFS</code> to aggregate 1-to-many rows!). Also use <code>SUBTOTAL(109, range)</code> instead of <code>SUM(range)</code> when filtering tables so hidden rows aren't double-counted.</li>
+              <li><strong>Excel / Google Sheets:</strong> <code>XLOOKUP</code> and <code>VLOOKUP</code> return only the <em>first</em> matching row—if an order has 3 partial refunds in a Refunds tab, <code>XLOOKUP</code> silently drops refunds #2 and #3 (use <code>SUMIFS</code> to aggregate 1-to-many rows!). Also use <code>SUBTOTAL(109, range)</code> instead of <code>SUM(range)</code> when filtering tables, so hidden and filtered-out rows aren't silently included.</li>
               <li><strong>Tableau &amp; Power BI:</strong> Dragging an order-level metric onto an item-category visual fans out revenue unless locked to order grain via a Tableau Level-of-Detail expression (<code>{ FIXED [order_id] : MIN([order_rev_usd]) }</code>) or Power BI <code>SUMX(VALUES(Orders[order_id]), ...)</code>.</li>
             </ul>`
           },
@@ -636,11 +640,11 @@ SELECT
           {
             label: "Query Optimization (SARGable)",
             lang: "SQL",
-            code: `-- SLOW ($80 warehouse scan — function on partitioned column blocks pruning!):
+            code: `-- SLOW (function on the partition column blocks pruning in Postgres/MySQL; SELECT * reads every column):
 SELECT * FROM analytics.events
 WHERE EXTRACT(YEAR FROM event_ts) = 2026 AND LOWER(country) = 'us';
 
--- FAST ($0.40 scan — partition pruning + column projection):
+-- FAST (raw range prunes in every engine + only 3 columns read):
 SELECT user_id, event_name, event_ts
 FROM analytics.events
 WHERE event_ts >= TIMESTAMP '2026-01-01 00:00:00'
@@ -663,19 +667,19 @@ WHERE event_ts >= TIMESTAMP '2026-01-01 00:00:00'
         analystCallout: "Paste slow legacy SQL + its `EXPLAIN` output (never raw customer rows!) into Claude and ask: 'Identify where partition pruning or index usage breaks and rewrite into SARGable CTEs with identical output grain.'",
         builderCallout: "On BigQuery or Snowflake MCP servers, run a dry-run byte-estimate check (`--dry_run` / `EXPLAIN`) inside a pre-execution wrapper to block accidental multi-terabyte scans.",
         checkpoint: {
-          question: "Why does replacing `WHERE DATE(created_at) = '2026-10-15'` with `WHERE created_at >= '2026-10-15' AND created_at < '2026-10-16'` speed up large warehouse queries by 10–100x?",
+          question: "Why does replacing `WHERE DATE(created_at) = '2026-10-15'` with `WHERE created_at >= '2026-10-15' AND created_at < '2026-10-16'` speed up a large Postgres query on an indexed, day-partitioned table by 10–100x?",
           options: [
-            "Applying a function (`DATE(...)`) to a partitioned/indexed column prevents partition pruning and forces a full scan, whereas direct range bounds prune unneeded partitions immediately.",
-            "Databases cannot parse single-quoted date strings.",
-            "Range filters skip sorting."
+            "The range returns fewer rows than `DATE()` does, so less data travels back from the database to you.",
+            "`DATE()` must turn every timestamp into text first, and that string conversion is what makes it slow.",
+            "`DATE()` hides the column from its index and partition pruning; a raw range lets Postgres read one day."
           ],
-          answerIdx: 0,
+          answerIdx: 2,
           explanation: "Direct range predicates preserve SARGability and partition pruning so the engine reads only one day's storage blocks."
         },
         tryIt: [
           "Add a `Reconcile_Check` formula (`Dashboard_Total - Raw_Baseline = 0.00`) to your next spreadsheet or BI workbook."
         ],
-        takeaway: "Keep date filters SARGable for fast partition pruning, and enforce 1-to-many grain safety in Excel (`SUMIFS`) and BI (`{ FIXED }` LOD) just as strictly as in SQL."
+        takeaway: "Keep date filters SARGable for fast partition pruning, and enforce 1-to-many grain safety in Excel (`SUMIFS`) and BI (a Tableau FIXED LOD such as `{ FIXED [order_id] : MIN([order_revenue]) }`) just as strictly as in SQL."
       },
       {
         id: "4.3",
@@ -696,11 +700,11 @@ WHERE event_ts >= TIMESTAMP '2026-01-01 00:00:00'
         checkpoint: {
           question: "In Audit Case 3 (Simpson's Paradox), blended conversion rose from 3.0% to 4.76% even though Desktop and Mobile conversion rates each declined. What actually changed?",
           options: [
-            "Low-converting Mobile Ad traffic dropped from 40,000 to 1,000 visits, shifting the denominator weight heavily toward Desktop while total orders fell 44%.",
-            "Rounding error in division.",
-            "Users switched browsers mid-checkout."
+            "Orders grew faster than visits overall, so the blend rose even though each segment's own rate slipped.",
+            "Low-converting mobile ad visits fell from 40,000 to 1,000, so the blend leans on Desktop; orders fell 44%.",
+            "The segment rates come from samples too small to trust, so the blended 4.76% is the more accurate figure."
           ],
-          answerIdx: 0,
+          answerIdx: 1,
           explanation: "Traffic mix shifts alter blended ratios even when every underlying cohort moves in the opposite direction."
         },
         tryIt: [
@@ -755,7 +759,8 @@ def enrich_orders_safely(orders: pd.DataFrame, customers: pd.DataFrame) -> pd.Da
     out = orders.merge(customers, on="user_id", how="left", validate="many_to_one")
 
     assert len(out) == baseline_rows, f"Row drift: {len(out)} != {baseline_rows}"
-    assert out["order_id"].notna().all(), "Null primary key introduced!"
+    unmatched = out["name"].isna().sum()  # name comes from customers
+    assert unmatched == 0, f"{unmatched} orders found no customer!"
     assert np.isclose(out["net_rev_usd"].sum(), baseline_rev), "Revenue total drifted!"
     return out`
           },
@@ -778,9 +783,9 @@ def enrich_orders_safely(orders: pd.DataFrame, customers: pd.DataFrame) -> pd.Da
         checkpoint: {
           question: "Why should a 7-day rolling Z-score anomaly detector apply `.shift(1)` before `.rolling(7).mean()` and `.std()`?",
           options: [
-            "So today's extreme spike or drop is measured against the *preceding* 7 normal days rather than inflating its own baseline mean and standard deviation.",
-            "Because Pandas `.rolling()` throws an error without `.shift(1)`.",
-            "To convert timestamps to strings."
+            "So today is scored against the 7 days before it, instead of a mean and std that today's own spike has already inflated.",
+            "So the window covers 8 days instead of 7, which smooths weekday swings out of the baseline and gives fewer false alarms.",
+            "So each day is compared with yesterday's value, turning the z-score into a day-over-day change instead of a level."
           ],
           answerIdx: 0,
           explanation: "Including an extreme outlier inside its own 7-day baseline dramatically inflates `rolling_std`, masking the very anomaly you want to detect."
@@ -804,7 +809,7 @@ def enrich_orders_safely(orders: pd.DataFrame, customers: pd.DataFrame) -> pd.Da
           },
           {
             heading: "Four Experimentation Traps Naive AI Prompts Miss",
-            bodyHtml: `<p>If you paste A/B test summary numbers into an LLM—<em>"Control: 52,300 users (4.0% conv); Treatment: 47,700 users (4.25% conv, p = 0.024) at Day 4"</em>—a naive prompt will say <em>"Statistically significant! Ship Treatment!"</em> A trained analyst immediately blocks the launch:</p>
+            bodyHtml: `<p>If you paste A/B test summary numbers into an LLM—<em>"Control: 52,300 users (4.0% conv); Treatment: 47,700 users (4.25% conv, p = 0.047) at Day 4"</em>—a naive prompt will say <em>"Statistically significant! Ship Treatment!"</em> A trained analyst immediately blocks the launch:</p>
             <ol>
               <li><strong>Sample Ratio Mismatch (SRM):</strong> On a planned 50/50 split of 100,000 users, landing at 52,300 vs. 47,700 has a chi-square probability below <code>10^-40</code>! Randomization or telemetry is broken (e.g., slower Treatment JS dropped mobile users before logging), making every p-value invalid.</li>
               <li><strong>Mid-Cycle Peeking:</strong> Stopping at Day 4 inflates false-positive rates and misses full 7-day weekday/weekend seasonality.</li>
@@ -862,11 +867,11 @@ synth_subs = pd.DataFrame({
         analystCallout: "Always run a chi-square SRM check BEFORE calculating lift or p-values in any A/B test case interview. Catching SRM is one of the strongest signals in product analytics hiring.",
         builderCallout: "Include a synthetic data generator script (`scripts/make_fixtures.py`) in every data repo so CI tests and Claude Code agents can verify transformations locally with zero warehouse credentials.",
         checkpoint: {
-          question: "In a 50/50 A/B test after 4 days, Control has 52,300 users and Treatment has 47,700 users, with Treatment conversion showing `p = 0.024`. What is the correct decision?",
+          question: "In a 50/50 A/B test after 4 days, Control has 52,300 users and Treatment has 47,700 users, with Treatment conversion showing `p = 0.047`. What is the correct decision?",
           options: [
-            "Ship Treatment immediately because `p < 0.05`.",
-            "Halt and investigate Sample Ratio Mismatch (SRM)—the 52.3% / 47.7% split proves assignment or logging bias, invalidating the conversion p-value (and 4 days misses a full weekly cycle).",
-            "Delete 4,600 Control users at random to make the groups equal."
+            "Ship Treatment: `p = 0.047` is below 0.05, and with 100,000 users the sample is large enough to trust the lift.",
+            "Stop and debug the split first: 52.3% / 47.7% is a sample ratio mismatch, so the conversion p-value can't be trusted.",
+            "Randomly drop 4,600 Control users so both groups have 47,700, then recompute the p-value on the balanced groups."
           ],
           answerIdx: 1,
           explanation: "SRM indicates systematic missing users (such as slower page loads or crash loops in one variant); trimming rows post-hoc does not remove selection bias."
@@ -895,9 +900,9 @@ synth_subs = pd.DataFrame({
         checkpoint: {
           question: "Why is mean revenue per user dangerous to evaluate without checking median or trimmed metrics in a B2B A/B test?",
           options: [
-            "A single $150,000 enterprise annual renewal landing in one bucket by pure chance can dominate the mean across 10,000 free/SMB users.",
-            "Mean revenue cannot be calculated in SQL.",
-            "B2B users never renew subscriptions."
+            "One $150,000 enterprise renewal landing in one group by chance can swing the mean of 10,000 users with no real effect.",
+            "It isn't risky at 10,000 users per group: the law of large numbers averages away any single big account.",
+            "It is only risky when groups differ in size; with an even 50/50 split, mean revenue is safe to compare."
           ],
           answerIdx: 0,
           explanation: "Heavy-tailed revenue distributions allow 1–2 whale accounts to swing group means despite zero true treatment effect."

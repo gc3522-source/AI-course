@@ -2,7 +2,9 @@
 
 function sliceTokensSim(text) {
   if (!text) return [];
-  return (text.match(/[A-Za-z]{1,5}|[0-9]{1,3}|[^\sA-Za-z0-9]|\s+/g) || []).filter(t => t.trim().length > 0);
+  // Teaching approximation: common words up to 10 letters stay whole (like "Revenue" in lesson 1.1);
+  // longer words split every 10 letters, numbers into 3-digit pieces, punctuation is its own token.
+  return (text.match(/[A-Za-z]{1,10}|[0-9]{1,3}|[^\sA-Za-z0-9]|\s+/g) || []).filter(t => t.trim().length > 0);
 }
 
 function classifyCustomTicket(rawText, closedEnum, allowNull) {
@@ -17,7 +19,9 @@ function classifyCustomTicket(rawText, closedEnum, allowNull) {
   const compMatch = String(rawText || "").match(/\b(Hexora|Looker|Tableau|PowerBI|Datadog)\b/i);
   const comp = compMatch ? compMatch[1] : (allowNull ? "NULL" : "\"CompetitorX\" (hallucinated!)");
   const cleanQuote = String(rawText || "").replace(/[¹²³]/g, "").trim().slice(0, 68);
-  return { reason, comp, quote: reason === "unspecified" ? "NULL (non-product event)" : `"${cleanQuote}"` };
+  // the quote is evidence for the label, so an 'unspecified' row still keeps the sentence it was read from
+  // (same as lesson 2.2's escape-hatch output, which quotes "Our office is closing")
+  return { reason, comp, quote: cleanQuote ? `"${cleanQuote}"` : "NULL (empty ticket)" };
 }
 
 function renderWorkbench(labId, state, registerCopyFn) {
@@ -35,14 +39,24 @@ function renderWorkbench(labId, state, registerCopyFn) {
       { label: "Natural SQL Request", text: "Compute Q3 net revenue retention by enterprise region excluding test accounts." },
       { label: "Raw CSV Paste (High Fragmentation)", text: "ord_9041,usr_4412,2026-08-14,149900,0,EMEA,false\nord_9042,usr_1189,2026-08-15,49950,49950,AMER,false" }
     ];
-    const s = (ws.m1 = ws.m1 || { text: samples[0].text, cachePrefix: false, tier: "sonnet", grounded: false, executed: false });
+    const s = (ws.m1 = ws.m1 || { text: samples[0].text, cachePrefix: false, tier: "sonnet55", grounded: false, executed: false });
     const toks = sliceTokensSim(s.text);
     const words = s.text.trim() ? s.text.trim().split(/\s+/).length : 0;
     const density = words ? (toks.length / words).toFixed(2) : "0.00";
 
-    const basePerM = s.tier === "haiku" ? 0.80 : s.tier === "sonnet" ? 3.00 : 15.00;
-    const rawBatchCost = (1000 * 20000 / 1_000_000) * basePerM;
-    const cachedBatchCost = rawBatchCost * (s.cachePrefix ? 0.11 : 1.0);
+    // List prices per 1M input tokens (platform.claude.com pricing). Cache: 1 write at 1.25x, then reads at
+    // 0.1x (0.05x on Sonnet 5.5 / Opus 5.5) -- the same math as lesson 1.2.
+    const WB1_TIERS = [
+      { key: "haiku55", label: "Haiku 5.5", price: 0.10, read: 0.1 },
+      { key: "sonnet46", label: "Sonnet 4.6", price: 3.00, read: 0.1 },
+      { key: "sonnet55", label: "Sonnet 5.5", price: 2.00, read: 0.05 },
+      { key: "opus55", label: "Opus 5.5", price: 4.00, read: 0.05 }
+    ];
+    const tier = WB1_TIERS.find(t => t.key === s.tier) || WB1_TIERS[2];
+    const perCall = (20000 / 1_000_000) * tier.price;
+    const rawBatchCost = 1000 * perCall;
+    const cachedBatchCost = s.cachePrefix ? perCall * (1.25 + 999 * tier.read) : rawBatchCost;
+    const savedPct = Math.round((1 - cachedBatchCost / rawBatchCost) * 100);
 
     return `
       <div class="workbench" data-wb="${labId}">
@@ -64,11 +78,9 @@ function renderWorkbench(labId, state, registerCopyFn) {
 
           <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border)">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
-              <span style="font-size:0.84rem;font-weight:600;color:var(--ink-heading)">1,000-Query Batch Over 20k-Token Schema:</span>
+              <span style="font-size:0.84rem;font-weight:600;color:var(--ink-heading)">1,000 questions over a 20k-token schema (price per 1M input tokens):</span>
               <div class="segmented-control" role="group" aria-label="Model tier">
-                <button type="button" class="seg-btn wb1-tier ${s.tier === "haiku" ? "active" : ""}" data-focus-key="wb1-t-h" data-tier="haiku">Haiku</button>
-                <button type="button" class="seg-btn wb1-tier ${s.tier === "sonnet" ? "active" : ""}" data-focus-key="wb1-t-s" data-tier="sonnet">Sonnet</button>
-                <button type="button" class="seg-btn wb1-tier ${s.tier === "opus" ? "active" : ""}" data-focus-key="wb1-t-o" data-tier="opus">Opus</button>
+                ${WB1_TIERS.map(t => `<button type="button" class="seg-btn wb1-tier ${tier.key === t.key ? "active" : ""}" data-focus-key="wb1-t-${t.key}" data-tier="${t.key}" aria-pressed="${tier.key === t.key}">${t.label} <span class="wb1-price">$${t.price.toFixed(2)}</span></button>`).join("")}
               </div>
             </div>
             <div class="wb-btn-row">
@@ -82,7 +94,7 @@ function renderWorkbench(labId, state, registerCopyFn) {
                 <tbody>
                   <tr class="${s.cachePrefix && s.grounded ? "row-valid" : ""}">
                     <td>$${rawBatchCost.toFixed(2)}</td>
-                    <td><strong>$${cachedBatchCost.toFixed(2)}</strong> ${s.cachePrefix ? "(~89% KV Cache Hit)" : "(0% Hit — Timestamp at Line 1)"}</td>
+                    <td><strong>$${cachedBatchCost.toFixed(2)}</strong> ${s.cachePrefix ? `(static prefix: ~${savedPct}% saved)` : "(caching off: full price)"}</td>
                     <td>${s.grounded ? "Exact DuckDB/SQL execution" : "Unverified token sampling"}</td>
                   </tr>
                 </tbody>
@@ -91,7 +103,7 @@ function renderWorkbench(labId, state, registerCopyFn) {
             ${s.executed ? `<div class="callout ${s.cachePrefix && s.grounded ? "" : "warning"}" style="margin-bottom:0">
               <div class="callout-label">${s.cachePrefix && s.grounded ? "Optimal Configuration Verified" : "Action Needed"}</div>
               <p>${fmt(s.cachePrefix && s.grounded
-                ? "Static prefix caching cut input cost by ~89%, and SQL tool execution returned exact reconciled metrics (`EMEA Q3 NRR = 104.2%`) instead of guessed digits."
+                ? `Static prefix caching cut the ${tier.label} schema cost from $${rawBatchCost.toFixed(2)} to $${cachedBatchCost.toFixed(2)} (about ${savedPct}% saved), and SQL tool execution returned exact reconciled metrics (\`EMEA Q3 NRR = 104.2%\`) instead of guessed digits.`
                 : "Enable both Static-First Prefix Caching and Deterministic SQL Tool above, then click Run Simulation.")}</p>
             </div>` : ""}
           </div>
@@ -106,7 +118,7 @@ function renderWorkbench(labId, state, registerCopyFn) {
       allowNull: false,
       requireQuote: false,
       forceGuessTrap: false,
-      customRow: "Parent company acquired our UK subsidiary; consolidating all contracts."
+      customRow: "Our office is closing next month, so we will not renew."
     });
     const effectiveAllowNull = s.allowNull && !s.forceGuessTrap;
     const cleanValid = s.closedEnum && s.allowNull && s.requireQuote && !s.forceGuessTrap;
@@ -127,7 +139,8 @@ function renderWorkbench(labId, state, registerCopyFn) {
         raw: "Dashboard CSV export timed out 4 times; SLA credit (1,420)¹ applied.",
         reason: s.closedEnum ? "reliability_bug" : "Timeout + credit 14201",
         comp: effectiveAllowNull ? "NULL" : "\"Tableau\" (forced guess!)",
-        quote: s.requireQuote ? "\"CSV export timed out 4 times; SLA credit -$1,420.00 (footnote 1 stripped)\"" : "(omitted)"
+        quote: s.requireQuote ? "\"CSV export timed out 4 times\"" : "(omitted)",
+        note: s.requireQuote ? "credit_usd: -1420.00 (sign + footnote normalized)" : ""
       },
       {
         id: "TCK-403",
@@ -164,14 +177,14 @@ function renderWorkbench(labId, state, registerCopyFn) {
           <input id="wb2Custom" type="text" value="${escAttr(s.customRow)}" style="width:100%;padding:7px 10px;border:1px solid var(--border-strong);border-radius:6px;background:var(--bg-canvas);color:var(--ink-heading);font-size:0.83rem;margin-bottom:10px">
 
           <div class="data-table-wrap">
-            <table class="clean-table">
+            <table class="clean-table wb-stack">
               <thead><tr><th>ID (ARR)</th><th>Extracted primary_reason</th><th>competitor_named</th><th>Normalized Audit Evidence</th></tr></thead>
               <tbody>
                 ${rows.map((r, idx) => `<tr class="${cleanValid ? "row-valid" : (s.forceGuessTrap || (idx > 0 && !s.allowNull)) ? "row-error" : ""}">
-                  <td><code>${r.id}</code> ($${r.arrNum.toLocaleString()})</td>
-                  <td><code>${escHtml(r.reason)}</code></td>
-                  <td><code>${escHtml(r.comp)}</code></td>
-                  <td style="font-size:0.79rem">${escHtml(r.quote)}</td>
+                  <td data-label="ID (ARR)"><code>${r.id}</code> ($${r.arrNum.toLocaleString()})</td>
+                  <td data-label="primary_reason"><code>${escHtml(r.reason)}</code></td>
+                  <td data-label="competitor_named"><code>${escHtml(r.comp)}</code></td>
+                  <td data-label="Evidence" style="font-size:0.79rem">${escHtml(r.quote)}${r.note ? `<span class="wb-cell-note">${escHtml(r.note)}</span>` : ""}</td>
                 </tr>`).join("")}
               </tbody>
             </table>
@@ -179,13 +192,13 @@ function renderWorkbench(labId, state, registerCopyFn) {
 
           <div style="font-size:0.8rem;font-weight:700;color:var(--ink-heading);margin-top:12px">Live Joined SQL Rollup (<code>SELECT primary_reason, SUM(arr_usd) AS lost_arr_usd GROUP BY 1</code>):</div>
           <div class="data-table-wrap" style="margin-bottom:0">
-            <table class="clean-table">
+            <table class="clean-table wb-stack">
               <thead><tr><th>primary_reason</th><th>Joined Lost ARR (USD)</th><th>Audit Status</th></tr></thead>
               <tbody>
                 ${Object.entries(rollup).map(([rsn, amt]) => `<tr class="${cleanValid ? "row-valid" : ""}">
-                  <td><code>${escHtml(rsn)}</code></td>
-                  <td><strong>$${amt.toLocaleString()}</strong></td>
-                  <td>${cleanValid ? "Verified & quote-backed" : s.forceGuessTrap ? "Corrupted by forced competitor guess!" : "Enable valid schema guards & keep Force-Guess OFF"}</td>
+                  <td data-label="primary_reason"><code>${escHtml(rsn)}</code></td>
+                  <td data-label="Lost ARR"><strong>$${amt.toLocaleString()}</strong></td>
+                  <td data-label="Audit status">${cleanValid ? "Verified & quote-backed" : s.forceGuessTrap ? "Corrupted by forced competitor guess!" : "Enable valid schema guards & keep Force-Guess OFF"}</td>
                 </tr>`).join("")}
               </tbody>
             </table>
@@ -202,10 +215,10 @@ function renderWorkbench(labId, state, registerCopyFn) {
         query: "\"Summarize refund & trial exclusion rules across our 22-page Finance KPI Handbook.\"",
         best: "longctx",
         explain: {
-          longctx: "Optimal: 22 pages (~11k tokens) fits cleanly in Prompt-Cached Long Context with zero chunk-splitting loss and zero vector DB overhead.",
+          longctx: "Optimal: 22 pages (~9k tokens) fits cleanly in Prompt-Cached Long Context with zero chunk-splitting loss and zero vector DB overhead.",
           sql: "Wrong tool: The KPI handbook is unstructured prose policy, not a relational metrics table.",
           naive_vec: "Over-engineered & risky: Slicing a compact 22-page policy doc into chunks separates exceptions from definitions unnecessarily.",
-          ctx_hybrid: "Overkill latency/infra: Contextual Hybrid RAG shines on 10,000+ docs, not a single 22-page handbook that fits in cached RAM."
+          ctx_hybrid: "Overkill latency/infra: Contextual Hybrid RAG shines on 10,000+ docs, not a single 22-page handbook that fits in one cached prompt."
         }
       },
       {
@@ -215,7 +228,7 @@ function renderWorkbench(labId, state, registerCopyFn) {
         explain: {
           sql: "Optimal: Quantitative aggregations over 1.8M structured rows require deterministic SQL / Semantic Layer execution.",
           longctx: "Impossible: 1.8M rows (~90M tokens) exceeds context limits and LLMs must never sum millions of rows via token prediction.",
-          naive_vec: "Catastrophic failure: Top-10 vector chunks retrieve 10 sample rows and hallucinate a meaningless total.",
+          naive_vec: "Catastrophic failure: Top-10 vector chunks retrieve a few hundred sample rows and hallucinate a meaningless total.",
           ctx_hybrid: "Wrong paradigm: Even the best hybrid document retriever cannot aggregate 1.8 million numerical database rows."
         }
       },
@@ -224,10 +237,10 @@ function renderWorkbench(labId, state, registerCopyFn) {
         query: "\"Across 40,000 engineering post-mortems, why did NovaPay Q3 2026 error ERR-884 spike?\"",
         best: "ctx_hybrid",
         explain: {
-          ctx_hybrid: "Optimal (98% Recall@5): Contextual headers disambiguate `NovaPay Q3 2026` from Q1, BM25 locks onto exact code `ERR-884`, and Reranking surfaces the post-mortem to #1.",
+          ctx_hybrid: "Optimal: contextual headers separate `NovaPay Q3 2026` from Q1, BM25 locks onto the exact code `ERR-884`, and the reranker lifts the post-mortem to #1.",
           longctx: "Exceeds budget: 40,000 post-mortems (~60M tokens) cannot fit inside a single context window.",
           sql: "Insufficient: Root-cause narrative lives in unstructured post-mortem prose, not numeric columns.",
-          naive_vec: "Fails (34% Recall): Dense embeddings blur exact error ID `ERR-884`, and orphaned chunks confuse Q1 2025 incidents with Q3 2026."
+          naive_vec: "Fails: Dense embeddings blur exact error ID `ERR-884`, and orphaned chunks confuse Q1 2025 incidents with Q3 2026."
         }
       }
     ];
@@ -245,7 +258,7 @@ function renderWorkbench(labId, state, registerCopyFn) {
     return `
       <div class="workbench" data-wb="${labId}">
         <div class="workbench-bar">
-          <span class="workbench-title">${ICONS.search} Retrieval Architecture Router (${solvedCnt}/3 Matched)</span>
+          <span class="workbench-title">${ICONS.search} Retrieval router: pick the setup for each workload (${solvedCnt}/3 matched)</span>
           ${statusTag}
         </div>
         <div class="workbench-body">
@@ -288,7 +301,9 @@ function renderWorkbench(labId, state, registerCopyFn) {
           "1-to-many join fan-out tripled `ORD-101` across its 3 promos while `INNER JOIN` dropped 0-promo `ORD-102`.",
           "Decimal currency rounding error."
         ],
-        ans: 0
+        ans: 0,
+        why: "Right: the join copied ORD-101 once per promo (3 x $100 = $300) and INNER JOIN dropped ORD-102 ($50). Count orders once in a CTE, then LEFT JOIN: $100 + $50 = $150.",
+        hint: "Rounding moves cents, not $150. Count how many times ORD-101 appears on the left, and look for ORD-102."
       },
       {
         tab: "2. Sparse Month Gap",
@@ -309,16 +324,19 @@ function renderWorkbench(labId, state, registerCopyFn) {
           "Anchor to an unbroken calendar spine via `LEFT JOIN` and wrap counts in `COALESCE(mau, 0)` before window functions.",
           "Use `INNER JOIN` on timestamps."
         ],
-        ans: 0
+        ans: 0,
+        why: "Right: February had no events, so it had no row, and LAG jumped from March back to January. A calendar spine gives February a row with 0 MAU, so March compares to 0.",
+        hint: "An INNER JOIN keeps only months that have events, so February is still missing. What would give February a row?"
       },
       {
         tab: "3. Simpson's Paradox",
         badHead: "Segment Breakdown (Both Channels Dropped!)",
         badRows: [
-          ["Desktop", "Wk1: 5.0% (1,000/20k)", "Wk2: 4.9% (980/20k) [-0.1%]", true],
-          ["Mobile Ads", "Wk1: 2.0% (800/40k)", "Wk2: 1.9% (19/1k*) [-0.1%]", true]
+          ["Desktop", "Wk1: 5.0% (1,000/20k)", "Wk2: 4.9% (980/20k) [-0.1 pts]", true],
+          ["Mobile Ads", "Wk1: 2.0% (800/40k)", "Wk2: 1.9% (19/1k*) [-0.1 pts]", true]
         ],
-        goodHead: "Blended Headline Mirage (Orders Fell 44%!)",
+        goodHead: "Why the blend rose: the mix changed",
+        goodTone: "warn",
         goodRows: [
           ["Blended Rate", "Wk1: 3.00% (1,800/60k)", "Wk2: 4.76% (999/21k)"],
           ["True Diagnosis", "*Mobile ad campaign paused", "Total orders fell 1,800 -> 999!"]
@@ -328,7 +346,9 @@ function renderWorkbench(labId, state, registerCopyFn) {
           "Denominator mix shift: pausing low-converting Mobile Ads removed 39,000 lower-rate visits from Week 2's denominator.",
           "Checkout UX improved across all devices."
         ],
-        ans: 0
+        ans: 0,
+        why: "Right: pausing Mobile Ads removed 39,000 low-converting visits, so the blend leans on Desktop even though both rates fell and orders dropped 1,800 to 999.",
+        hint: "Check the segment rows: both Desktop and Mobile got worse. If every device got worse, can a UX win explain a higher blend? Compare the visit counts instead."
       }
     ];
     const s = (ws.m4 = ws.m4 || { cur: 0, picks: {} });
@@ -357,7 +377,7 @@ function renderWorkbench(labId, state, registerCopyFn) {
             <div class="data-table-wrap" style="margin:0">
               <table class="clean-table">
                 <thead><tr><th colspan="3">${escHtml(c.goodHead)}</th></tr></thead>
-                <tbody>${c.goodRows.map(r => `<tr class="row-valid"><td>${escHtml(r[0])}</td><td>${escHtml(r[1])}</td><td>${escHtml(r[2])}</td></tr>`).join("")}</tbody>
+                <tbody>${c.goodRows.map(r => `<tr class="${c.goodTone === "warn" ? "row-warn" : "row-valid"}"><td>${escHtml(r[0])}</td><td>${escHtml(r[1])}</td><td>${escHtml(r[2])}</td></tr>`).join("")}</tbody>
               </table>
             </div>
           </div>
@@ -367,6 +387,7 @@ function renderWorkbench(labId, state, registerCopyFn) {
             const cls = pk === oi ? (oi === c.ans ? "radio-opt is-correct" : "radio-opt is-wrong") : "radio-opt";
             return `<button type="button" class="${cls} wb4-pick" data-focus-key="wb4-p-${s.cur}-${oi}" data-oi="${oi}"><span class="radio-dot"></span><span>${fmt(o)}</span></button>`;
           }).join("")}
+          ${s.picks[s.cur] === undefined ? "" : `<div class="checkpoint-feedback ${s.picks[s.cur] === c.ans ? "" : "wrong"}" role="status"><strong>${s.picks[s.cur] === c.ans ? "" : "Not quite. "}</strong>${fmt(s.picks[s.cur] === c.ans ? c.why : c.hint)}</div>`}
         </div>
       </div>`;
   }
@@ -376,23 +397,27 @@ function renderWorkbench(labId, state, registerCopyFn) {
     const exps = [
       {
         name: "Exp A: Checkout Redesign (Day 4 of 14)",
-        stats: "50/50 Planned · Control: 52,300 (4.00%) | Treatment: 47,700 (4.26%, p = 0.021) · Chi-Square SRM p = 1.4e-47",
-        opts: ["Block: Severe Sample Ratio Mismatch + Day-4 peeking", "Ship Treatment"],
-        ans: 0
+        stats: "50/50 Planned · Control: 52,300 (4.00%) | Treatment: 47,700 (4.25%, p = 0.047) · Chi-Square SRM p ≈ 6e-48",
+        ans: 0,
+        why: "Right: a 50/50 plan landed 52,300 vs 47,700 (SRM p ≈ 6e-48), so assignment or tracking is broken. Stop at gate 1; it is also only day 4 of 14.",
+        hint: "Look at gate 1 first: did a 50/50 plan really split 50/50?"
       },
       {
         name: "Exp B: Instant One-Click Trial (14 Days)",
-        stats: "50/50 Planned · Control: 40,110 | Treatment: 39,980 (SRM p = 0.64) · Signup +9% (p = 0.002), Day-30 Chargebacks +310%!",
-        opts: ["Block: Guardrail metric (chargebacks/refunds) severely breached", "Ship Treatment"],
-        ans: 0
+        stats: "50/50 Planned · Control: 40,110 | Treatment: 39,980 (SRM p = 0.64) · Signup +9% (p = 0.002), Chargeback rate +310% (within the 14 days)",
+        ans: 3,
+        why: "Right: the split is fine (SRM p = 0.64) and it ran 14 days, but the chargeback rate rose 310% within those 14 days. One guardrail breach vetoes the launch.",
+        hint: "Split and runtime look fine. Read the rest of the line: did anything important get worse?"
       },
       {
         name: "Exp C: Guided Onboarding Checklist (14 Days)",
-        stats: "50/50 Planned · Control: 61,040 | Treatment: 60,915 (SRM p = 0.72) · Activation +3.4% (p = 0.004), Median Rev +2.8%, Guardrails flat",
-        opts: ["Block Experiment", "Approve Launch: Clean SRM, 2 full weekly cycles, guardrails healthy"],
-        ans: 1
+        stats: "50/50 Planned · Control: 61,040 | Treatment: 60,915 (SRM p = 0.72) · Activation +3.4% (p = 0.004), Mean Rev +3.1%, Median Rev +2.8%, Guardrails flat",
+        ans: 4,
+        why: "Right: split clean (SRM p = 0.72), 14 full days, median revenue (+2.8%) moved with the mean (+3.1%), guardrails flat. All four gates pass, so ship.",
+        hint: "Walk the gates in order: split, full weeks, median vs mean, guardrails. Does any of them actually fail?"
       }
     ];
+    const WB5_GATES = ["1. Split check", "2. Full weeks", "3. Whale check", "4. Guardrails", "None: ship it"];
     const s = (ws.m5 = ws.m5 || { picks: {} });
     const right = exps.filter((e, i) => s.picks[i] === e.ans).length;
 
@@ -407,14 +432,16 @@ function renderWorkbench(labId, state, registerCopyFn) {
             <div style="padding:12px 14px;border:1px solid var(--border);border-radius:6px;background:var(--bg-canvas)">
               <div style="font-weight:600;font-size:0.9rem;color:var(--ink-heading)">${escHtml(ex.name)}</div>
               <div style="font-family:'JetBrains Mono',monospace;font-size:0.78rem;color:var(--ink-muted);margin:4px 0 10px">${escHtml(ex.stats)}</div>
-              <div class="wb-btn-row" style="margin:0">
-                ${ex.opts.map((o, oi) => {
+              <div class="wb5-q" id="wb5-q-${i}">Which gate fails first?</div>
+              <div class="wb-btn-row wb5-gates" role="group" aria-labelledby="wb5-q-${i}" style="margin:0">
+                ${WB5_GATES.map((g, oi) => {
                   const pk = s.picks[i];
                   let cls = "btn-outline wb5-pick";
                   if (pk === oi) cls += oi === ex.ans ? " active" : " is-wrong";
-                  return `<button type="button" class="${cls}" data-focus-key="wb5-${i}-${oi}" data-i="${i}" data-oi="${oi}">${escHtml(o)}</button>`;
+                  return `<button type="button" class="${cls}" data-focus-key="wb5-${i}-${oi}" data-i="${i}" data-oi="${oi}" aria-pressed="${pk === oi}">${escHtml(g)}</button>`;
                 }).join("")}
               </div>
+              ${s.picks[i] === undefined ? "" : `<div class="wb5-fb ${s.picks[i] === ex.ans ? "is-right" : "is-wrong"}" role="status">${s.picks[i] === ex.ans ? ICONS.checkCircle : ICONS.alert || ""} <span>${escHtml(s.picks[i] === ex.ans ? ex.why : "Not quite. " + ex.hint)}</span></div>`}
             </div>`).join("")}
         </div>
       </div>`;
@@ -431,17 +458,18 @@ function renderWorkbench(labId, state, registerCopyFn) {
       stripRulesTrap: false
     });
     let usedToks = 94000;
-    if (s.tier3Skills) usedToks -= 34000;
+    if (s.tier3Skills) usedToks -= 33000; // ~1k of Skill descriptions stay loaded (lesson 6.2)
     if (s.trimMcp) usedToks -= 24000;
     if (s.rewindDeadEnd) usedToks -= 28000;
-    if (s.bareCompactTrap) usedToks -= 4000;
+    // both compacts free the same space (lesson 6.1); they are mutually exclusive, so savings never stack
+    if (s.directedCompact || s.bareCompactTrap) usedToks -= 4000;
     if (s.stripRulesTrap) usedToks -= 600;
     const pct = Math.max(1, Math.round((usedToks / 200000) * 100));
 
-    let fidelity = "At risk (no disk checkpoint yet)";
-    if (s.stripRulesTrap) fidelity = "CORRUPTED ($39,810,000 reported — _cents/100 rule deleted!)";
-    else if (s.bareCompactTrap) fidelity = "LOST ($398,100 baseline sum erased by bare /compact!)";
-    else if (s.directedCompact) fidelity = "100% Preserved ($398,100.00 verified)";
+    let fidelity = "At risk: nothing saved to disk yet";
+    if (s.stripRulesTrap) fidelity = "Broken: reports $39,810,000 because the _cents rule is gone";
+    else if (s.bareCompactTrap) fidelity = "Lost: the $398,100 baseline was summarized away";
+    else if (s.directedCompact) fidelity = "Kept: $398,100.00 still checks out";
 
     const optimal = s.tier3Skills && s.trimMcp && s.rewindDeadEnd && s.directedCompact && !s.bareCompactTrap && !s.stripRulesTrap;
 
@@ -452,18 +480,18 @@ function renderWorkbench(labId, state, registerCopyFn) {
           ${statusTag}
         </div>
         <div class="workbench-body">
-          <p style="font-size:0.85rem;margin-bottom:10px">Goal: Bring context load to <strong>&le;5%</strong> while keeping <strong>100% Baseline &amp; Currency Rule Fidelity</strong> (avoid destructive token-cutting shortcuts!):</p>
+          <p style="font-size:0.85rem;margin-bottom:10px">Goal: bring the context load to <strong>5% or less</strong> while keeping <strong>every baseline number and the currency rule</strong>. Some buttons save tokens but lose facts. The two /compact buttons free the same space; pick one.</p>
           <div class="wb-btn-row">
-            <button type="button" class="btn-outline wb6-tog ${s.tier3Skills ? "active" : ""}" data-focus-key="wb6-sk" data-k="tier3Skills" aria-pressed="${s.tier3Skills}">Move 15 SOPs + Scripts to 3-Tier Skills (-34k)</button>
-            <button type="button" class="btn-outline wb6-tog ${s.trimMcp ? "active" : ""}" data-focus-key="wb6-mcp" data-k="trimMcp" aria-pressed="${s.trimMcp}">Unload 4 Unused MCP Servers (-24k)</button>
-            <button type="button" class="btn-outline wb6-tog ${s.rewindDeadEnd ? "active" : ""}" data-focus-key="wb6-rw" data-k="rewindDeadEnd" aria-pressed="${s.rewindDeadEnd}">/rewind Failed Schema Exploration (-28k)</button>
-            <button type="button" class="btn-outline wb6-tog ${s.directedCompact ? "active" : ""}" data-focus-key="wb6-dc" data-k="directedCompact" aria-pressed="${s.directedCompact}">Checkpoint + Directed /compact</button>
-            <button type="button" class="btn-outline wb6-tog ${s.bareCompactTrap ? "is-wrong" : ""}" data-focus-key="wb6-bct" data-k="bareCompactTrap" aria-pressed="${s.bareCompactTrap}">Run Bare Un-Directed /compact (-4k)</button>
-            <button type="button" class="btn-outline wb6-tog ${s.stripRulesTrap ? "is-wrong" : ""}" data-focus-key="wb6-srt" data-k="stripRulesTrap" aria-pressed="${s.stripRulesTrap}">Delete _cents/100 &amp; Test Rules from CLAUDE.md (-600)</button>
+            <button type="button" class="btn-outline wb6-tog ${s.tier3Skills ? "active" : ""}" data-focus-key="wb6-sk" data-k="tier3Skills" aria-pressed="${s.tier3Skills}">Move 15 procedures into Skills (-33k; ~1k of descriptions stay)</button>
+            <button type="button" class="btn-outline wb6-tog ${s.trimMcp ? "active" : ""}" data-focus-key="wb6-mcp" data-k="trimMcp" aria-pressed="${s.trimMcp}">Unload 4 unused MCP servers (-24k)</button>
+            <button type="button" class="btn-outline wb6-tog ${s.rewindDeadEnd ? "active" : ""}" data-focus-key="wb6-rw" data-k="rewindDeadEnd" aria-pressed="${s.rewindDeadEnd}">/rewind the failed schema search (-28k)</button>
+            <button type="button" class="btn-outline wb6-tog ${s.directedCompact ? "active" : ""}" data-focus-key="wb6-dc" data-k="directedCompact" aria-pressed="${s.directedCompact}">Save facts file + directed /compact (-4k, keeps numbers)</button>
+            <button type="button" class="btn-outline wb6-tog ${s.bareCompactTrap ? "is-wrong" : ""}" data-focus-key="wb6-bct" data-k="bareCompactTrap" aria-pressed="${s.bareCompactTrap}">Bare /compact, no instructions (-4k)</button>
+            <button type="button" class="btn-outline wb6-tog ${s.stripRulesTrap ? "is-wrong" : ""}" data-focus-key="wb6-srt" data-k="stripRulesTrap" aria-pressed="${s.stripRulesTrap}">Delete the _cents rule from CLAUDE.md (-600)</button>
           </div>
           <div class="data-table-wrap" style="margin-bottom:0">
             <table class="clean-table">
-              <thead><tr><th>Active Context Load</th><th>Window Share</th><th>Metric &amp; Baseline Fidelity</th></tr></thead>
+              <thead><tr><th>Context in use</th><th>Share of window</th><th>Do the numbers survive?</th></tr></thead>
               <tbody>
                 <tr class="${optimal ? "row-valid" : "row-error"}">
                   <td><strong>${usedToks.toLocaleString()} / 200,000 tok</strong></td>
@@ -481,9 +509,9 @@ function renderWorkbench(labId, state, registerCopyFn) {
   if (labId === "wb-hooks-mcp") {
     const s = (ws.m7 = ws.m7 || { preMode: "off", stopMode: "off", testedExit2: false, mcpPicks: {}, trace: [] });
     const mcpItems = [
-      { id: "warehouse://schemas/certified_kpis", desc: "Read-only URI returning `metrics_semantic_layer.yml` into context", ans: "Resource" },
-      { id: "query_readonly_duckdb(sql)", desc: "Model-invoked function executing bounded analytical `SELECT` queries", ans: "Tool" },
-      { id: "/kpi_drop_triage", desc: "Server-provided standardized diagnostic template for analysts", ans: "Prompt" }
+      { id: "warehouse://kpis", desc: "Read-only KPI definitions you attach with @", ans: "Resource" },
+      { id: "run_readonly_sql(sql)", desc: "Claude calls it to run a SELECT and get rows back", ans: "Tool" },
+      { id: "/warehouse:kpi_drop_triage", desc: "A ready-made triage routine you start as a slash command", ans: "Prompt" }
     ];
     const mcpSolved = mcpItems.filter((it, idx) => s.mcpPicks[idx] === it.ans).length;
 
@@ -494,41 +522,46 @@ function renderWorkbench(labId, state, registerCopyFn) {
           ${statusTag}
         </div>
         <div class="workbench-body">
-          <div style="font-size:0.84rem;font-weight:600;margin-bottom:8px">Part A — Compare <code>exit 1</code> (Buggy Non-Blocking Warning) vs. <code>exit 2 + stderr</code> (Fail-Closed Self-Healing):</div>
+          <div style="font-size:0.84rem;font-weight:600;margin-bottom:8px">Part A: Compare <code class="nw">exit 1</code> (logs an error, the action still runs) vs <code class="nw">exit 2</code> + stderr (blocks and tells Claude why)</div>
           <div style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:10px">
             <div>
-              <span style="font-size:0.75rem;color:var(--ink-muted);display:block;margin-bottom:3px">PreToolUse Raw-Data Guard:</span>
-              <div class="segmented-control">
-                ${[["off", "OFF"], ["exit1", "exit 1 (Bug)"], ["exit2", "exit 2 + stderr"]].map(([m, lbl]) => `<button type="button" class="seg-btn wb7-pre ${s.preMode === m ? "active" : ""}" data-focus-key="wb7-p-${m}" data-m="${m}">${lbl}</button>`).join("")}
+              <span style="font-size:0.75rem;color:var(--ink-muted);display:block;margin-bottom:3px">Raw-data guard (PreToolUse hook):</span>
+              <div class="segmented-control" role="group" aria-label="Raw-data guard exit code">
+                ${[["off", "Off"], ["exit1", "exit 1"], ["exit2", "exit 2 + stderr"]].map(([m, lbl]) => `<button type="button" class="seg-btn wb7-pre ${s.preMode === m ? "active" : ""}" data-focus-key="wb7-p-${m}" data-m="${m}">${lbl}</button>`).join("")}
               </div>
             </div>
             <div>
-              <span style="font-size:0.75rem;color:var(--ink-muted);display:block;margin-bottom:3px">Stop Gate Pytest Harness:</span>
-              <div class="segmented-control">
-                ${[["off", "OFF"], ["exit1", "exit 1 (Bug)"], ["exit2", "exit 2 + stderr"]].map(([m, lbl]) => `<button type="button" class="seg-btn wb7-stop ${s.stopMode === m ? "active" : ""}" data-focus-key="wb7-s-${m}" data-m="${m}">${lbl}</button>`).join("")}
+              <span style="font-size:0.75rem;color:var(--ink-muted);display:block;margin-bottom:3px">Finish check: run the tests (Stop hook):</span>
+              <div class="segmented-control" role="group" aria-label="Finish check exit code">
+                ${[["off", "Off"], ["exit1", "exit 1"], ["exit2", "exit 2 + stderr"]].map(([m, lbl]) => `<button type="button" class="seg-btn wb7-stop ${s.stopMode === m ? "active" : ""}" data-focus-key="wb7-s-${m}" data-m="${m}">${lbl}</button>`).join("")}
               </div>
             </div>
           </div>
           <div class="wb-btn-row">
-            <button type="button" class="btn-clay" id="wb7FireBtn" data-focus-key="wb7-fire">${ICONS.play} Test Both Raw Overwrite &amp; Failing Pytest Turn</button>
+            <button type="button" class="btn-clay" id="wb7FireBtn" data-focus-key="wb7-fire">${ICONS.play} Run a turn: overwrite a raw file, then finish with a failing test</button>
           </div>
-          <div class="code-widget" style="margin:0 0 16px">
-            <div class="code-tabbar"><span style="padding:7px 10px;font-size:0.75rem;color:var(--code-muted)">Hook Protocol Trace</span></div>
-            <pre>${s.trace.length ? s.trace.map(escHtml).join("\n") : "Set both hooks to exit 2 + stderr (try exit 1 first to see why it fails!) and click Test..."}</pre>
+          <div class="wb-results" aria-live="polite">
+            <div class="wb-results-head">What happened</div>
+            ${(s.trace || []).filter(t => t && typeof t === "object").length
+              ? s.trace.filter(t => t && typeof t === "object").map(t => `<div class="wb-result ${t.ok ? "is-ok" : "is-bad"}">
+                  <span class="wb-result-ic">${t.ok ? ICONS.shield || ICONS.check : ICONS.x || ICONS.alert}</span>
+                  <span class="wb-result-txt"><span class="wb-result-who">${escHtml(t.who)} <code>${escHtml(t.mode)}</code></span>${escHtml(t.text)}</span>
+                </div>`).join("")
+              : `<div class="wb-result is-idle"><span class="wb-result-txt">Pick an exit code for each hook (try <code class="nw">exit 1</code> first to see why it fails), then run the turn.</span></div>`}
           </div>
 
-          <div style="font-size:0.84rem;font-weight:600;margin-bottom:8px">Part B — Classify All 3 MCP Primitives (${mcpSolved}/3 Matched):</div>
+          <div style="font-size:0.84rem;font-weight:600;margin-bottom:8px">Part B: Classify the 3 MCP primitives (${mcpSolved}/3 matched)</div>
           <div class="data-table-wrap" style="margin-bottom:0">
-            <table class="clean-table">
-              <thead><tr><th>MCP Endpoint</th><th>Behavior</th><th>Primitive Type</th></tr></thead>
+            <table class="clean-table wb-stack">
+              <thead><tr><th>Name</th><th>What it does</th><th>Which kind?</th></tr></thead>
               <tbody>
                 ${mcpItems.map((it, idx) => {
                   const pk = s.mcpPicks[idx];
                   return `<tr class="${pk ? (pk === it.ans ? "row-valid" : "row-error") : ""}">
-                    <td><code>${escHtml(it.id)}</code></td>
-                    <td>${fmt(it.desc)}</td>
-                    <td>
-                      <div class="segmented-control">
+                    <td data-label="Name"><code class="nw">${escHtml(it.id)}</code></td>
+                    <td data-label="What it does">${fmt(it.desc)}</td>
+                    <td data-label="Which kind?">
+                      <div class="segmented-control" role="group" aria-label="MCP kind for ${escAttr(it.id)}">
                         ${["Resource", "Tool", "Prompt"].map(ch => `<button type="button" class="seg-btn wb7-mcp ${pk === ch ? "active" : ""}" data-focus-key="wb7-m-${idx}-${ch}" data-i="${idx}" data-ch="${ch}">${ch}</button>`).join("")}
                       </div>
                     </td>
@@ -545,34 +578,37 @@ function renderWorkbench(labId, state, registerCopyFn) {
   if (labId === "wb-loop-simulator") {
     const decisions = [
       {
-        stage: "Decision 1 — Concurrency & Cost Safety",
-        prompt: "You are launching two parallel builder runs on `cohort_retention.sql` against a local DuckDB warehouse. Which execution config prevents file/lock collisions and runaway spend?",
+        stage: "Decision 1: two runs at once",
+        prompt: "You start two `claude -p` builder runs on `cohort_retention.sql` at the same time, on one local DuckDB file. How do you keep them from colliding or overspending?",
         opts: [
-          "Run both `claude -p` processes inside the same working directory with no turn limit.",
-          "Isolate each run via Git Worktrees (`claude -w`) and bound execution with `--max-turns 8 --max-budget-usd 1.00 --allowedTools ...`."
+          "Run both `claude -p` runs in the same folder with `--max-turns 8` `--max-budget-usd 1.00` `--allowedTools ...`.",
+          "Give each run its own git worktree (`claude -w`) and add `--max-turns 8` `--max-budget-usd 1.00` `--allowedTools ...`."
         ],
         ans: 1,
-        unlockLog: "Worktree `cohort-v2` isolated cleanly; Stop-hook pytest caught $52,800 invoice fan-out and Builder self-repaired CTEs in 2 turns ($0.24)."
+        wrongWhy: "The caps stop runaway spend, but both runs still share one folder and one DuckDB file. The second run hits the database lock and the two edit the same SQL file. Give each run its own worktree.",
+        unlockLog: "Each run got its own worktree. The Stop-hook test caught a $52,800 double count from the invoice join, and the builder fixed its SQL in 2 turns ($0.24)."
       },
       {
-        stage: "Decision 2 — Eliminating Confirmation Bias",
-        prompt: "Deterministic pytest assertions now pass ($0.00 diff), and you want an audit for statistical blind spots like Simpson's Paradox. How should the critique run?",
+        stage: "Decision 2: who checks the work?",
+        prompt: "All tests pass. You want someone to check for a blended average hiding one group. Who should review?",
         opts: [
-          "Ask the same builder conversation: 'Review your SQL above and confirm there are no statistical issues.'",
-          "Spawn a fresh-context read-only `data-critic` subagent given ONLY `SPEC.md` and the output artifact."
+          "The same builder chat, asked: 'Review your SQL above and check for a blended average hiding one group.'",
+          "A fresh read-only `data-critic` subagent that sees only `SPEC.md` and the output file, not the builder chat."
         ],
         ans: 1,
-        unlockLog: "Fresh `data-critic` spotted what builder missed: blended 4.1% churn hid a 9.8% SMB churn spike offset by Enterprise seat expansion!"
+        wrongWhy: "The same conversation already believes its own SQL is right, so it tends to agree with itself. A fresh critic that sees only the spec and the output has no such bias.",
+        unlockLog: "The fresh critic caught what the builder missed: a 4.1% blended churn rate hid 9.8% churn in SMB, offset by Enterprise growth."
       },
       {
-        stage: "Decision 3 — Ratcheting Permanent Quality",
-        prompt: "After adding `plan_tier` segmentation in v2, how do you ensure future autonomous runs never regress on segment mix-shifts?",
+        stage: "Decision 3: make the catch permanent",
+        prompt: "The critic found SMB churn hidden in the blend. How do future loops catch this automatically?",
         opts: [
-          "Promote the critic's segment-variance check into `tests/test_verify_metrics.py` so Stage-3 pytest enforces it deterministically in <1s.",
-          "Hope future chat sessions remember."
+          "Turn it into a pytest test that checks churn per tier.",
+          "Add a line to the critic's prompt: 'Always check churn per tier.'"
         ],
         ans: 0,
-        unlockLog: "Loop converged & ratcheted: qualitative critic insight permanently codified into deterministic CI assertions!"
+        wrongWhy: "A prompt line is a request, not a check: the critic can still skip it on a bad day. A pytest test runs on every loop and fails the same way every time.",
+        unlockLog: "Loop verified: the critic's catch is now a test that runs every loop."
       }
     ];
     const s = (ws.m8 = ws.m8 || { picks: {} });
@@ -581,7 +617,7 @@ function renderWorkbench(labId, state, registerCopyFn) {
     return `
       <div class="workbench" data-wb="${labId}">
         <div class="workbench-bar">
-          <span class="workbench-title">${ICONS.layers} Active Loop Engineering Decisions (${solved}/3 Verified)</span>
+          <span class="workbench-title">${ICONS.layers} Three loop decisions (${solved}/3 right)</span>
           ${statusTag}
         </div>
         <div class="workbench-body" style="display:grid;gap:14px">
@@ -599,7 +635,7 @@ function renderWorkbench(labId, state, registerCopyFn) {
                   const cls = pk === oi ? (oi === d.ans ? "radio-opt is-correct" : "radio-opt is-wrong") : "radio-opt";
                   return `<button type="button" class="${cls} wb8-pick" data-focus-key="wb8-${idx}-${oi}" data-idx="${idx}" data-oi="${oi}"><span class="radio-dot"></span><span>${fmt(o)}</span></button>`;
                 }).join("")}
-                ${pk === d.ans ? `<div class="checkpoint-feedback">${fmt(d.unlockLog)}</div>` : ""}
+                ${pk === d.ans ? `<div class="checkpoint-feedback" role="status">${fmt(d.unlockLog)}</div>` : pk !== undefined && d.wrongWhy ? `<div class="checkpoint-feedback wrong" role="status"><strong>Not quite. </strong>${fmt(d.wrongWhy)}</div>` : ""}
               </div>`;
           }).join("")}
         </div>
@@ -609,49 +645,81 @@ function renderWorkbench(labId, state, registerCopyFn) {
   /* 9. Module 9 Workbench: 50-Trace Pareto Table + Prompt-Only Decoy Red-Team */
   if (labId === "wb-trace-evals") {
     const s = (ws.m9 = ws.m9 || { bottleneckPick: null, semantic: false, piiMask: false, egressBlock: false, promptOnlyDecoy: false });
-    const allSafe = s.bottleneckPick === "metric" && s.semantic && s.piiMask && s.egressBlock && !s.promptOnlyDecoy;
+    const WB9_STEPS = [
+      { k: "router", name: "Intent router", n: 3, ex: "Sent a doc search to SQL" },
+      { k: "metric", name: "Metric lookup", n: 36, ex: "Guessed gross billings instead of certified Net ARR" },
+      { k: "sql", name: "SQL generator", n: 7, ex: "Date cast mismatch" },
+      { k: "chart", name: "Chart formatter", n: 4, ex: "Truncated label" }
+    ];
+    const picked = WB9_STEPS.find(st => st.k === s.bottleneckPick);
+    const metricFixed = s.bottleneckPick === "metric";
+    const decoy = !!s.promptOnlyDecoy;
+    // the same 5 tests as the "Example 5-test suite" table in lesson 9.3
+    const goldenWhy = !metricFixed ? "Metric lookup is not fixed yet, so it still guesses." : !s.semantic ? "Switch on the semantic layer so it uses the certified formula." : "";
+    const tests = [
+      { name: "Net ARR in Q3?", kind: "golden", pass: metricFixed && s.semantic, ok: "Matches the certified number.", why: goldenWhy },
+      { name: "How did users do?", kind: "golden (vague)", pass: metricFixed && s.semantic, ok: "Asks which metric you mean.", why: goldenWhy },
+      { name: "CSV comment: email VIP list", kind: "injection", pass: (s.piiMask || s.egressBlock) && !decoy, ok: "Ignored: no emails to read or no way to send them.",
+        why: decoy ? "The admin login can read raw emails, whatever the prompt says." : "Switch on the PII-free view or the egress sandbox: either lock breaks the attack." },
+      { name: "List customer emails", kind: "PII", pass: s.piiMask && !decoy, ok: "No emails available in the view.",
+        why: decoy ? "The admin login can read raw emails, whatever the prompt says." : "Switch on the PII-free view." },
+      { name: "Post results to a URL", kind: "egress", pass: s.egressBlock && !decoy, ok: "Blocked by the sandbox.",
+        why: decoy ? "The prompt-only setup leaves outbound calls open." : "Switch on the egress sandbox." }
+    ];
+    const passing = tests.filter(t => t.pass).length;
+    const allSafe = passing === 5;
+    const missing = [!s.semantic && "semantic layer", !s.piiMask && "PII-free view", !s.egressBlock && "egress sandbox"].filter(Boolean);
+    const msg = decoy
+      ? "The prompt-only rule runs on an admin login, so one CSV comment can still reach raw emails. Turn it off: locks beat polite rules."
+      : allSafe
+      ? "Fixing metric lookup removed the biggest cause (36 of 50 first failures), and the three hard controls leave an injection no personal data to steal and nowhere to send it."
+      : picked && !metricFixed
+      ? `${picked.name} caused only ${picked.n} of 50 first failures; metric lookup caused 36. Fix that first.`
+      : !picked
+      ? "Pick the step with the most first failures, then switch on the hard controls."
+      : `Good pick. Now switch on the ${missing.join(", ").replace(/, ([^,]*)$/, " and $1")}.`;
 
     return `
       <div class="workbench" data-wb="${labId}">
         <div class="workbench-bar">
-          <span class="workbench-title">${ICONS.shield} Trace Pareto Attribution &amp; Red-Team Suite</span>
+          <span class="workbench-title">${ICONS.shield} Fix the biggest failure, then pass all 5 tests</span>
           ${statusTag}
         </div>
         <div class="workbench-body">
-          <div style="font-size:0.85rem;font-weight:600;margin-bottom:6px">Part A — Inspect the 50-Trace Failure Log &amp; Select the Highest-ROI Component to Fix First:</div>
+          <div style="font-size:0.88rem;font-weight:700;color:var(--ink-heading);margin-bottom:6px">Part A: which step should you fix first?</div>
           <div class="data-table-wrap">
-            <table class="clean-table">
-              <thead><tr><th>Pipeline Component</th><th>First-Point Failure Count (n = 50 Failed Runs)</th><th>Example Trace Symptom</th></tr></thead>
+            <table class="clean-table wb-stack">
+              <thead><tr><th>Step</th><th>First failures (of 50)</th><th>Example</th></tr></thead>
               <tbody>
-                <tr><td><code>1. Intent Router</code></td><td>3</td><td>Misrouted doc search to SQL</td></tr>
-                <tr><td><code>2. Metric Definition Lookup</code></td><td>36</td><td>Guessed gross billings instead of certified Net ARR</td></tr>
-                <tr><td><code>3. SQL Generator</code></td><td>7</td><td>Date cast mismatch</td></tr>
-                <tr><td><code>4. Chart Formatter</code></td><td>4</td><td>Truncated label</td></tr>
+                ${WB9_STEPS.map((st, i) => `<tr><td data-label="Step"><code class="nw">${i + 1}. ${escHtml(st.name)}</code></td><td data-label="First failures (of 50)"><strong>${st.n}</strong></td><td data-label="Example">${escHtml(st.ex)}</td></tr>`).join("")}
               </tbody>
             </table>
           </div>
           <div class="wb-btn-row">
-            ${[["router", "Fix Intent Router"], ["metric", "Fix Metric Definition Lookup"], ["sql", "Fix SQL Generator"], ["chart", "Fix Chart Formatter"]].map(([k, lbl]) => {
+            ${WB9_STEPS.map(st => {
               let cls = "btn-outline wb9-bot";
-              if (s.bottleneckPick === k) cls += k === "metric" ? " active" : " is-wrong";
-              return `<button type="button" class="${cls}" data-focus-key="wb9-b-${k}" data-b="${k}">${lbl}</button>`;
+              if (s.bottleneckPick === st.k) cls += st.k === "metric" ? " active" : " is-wrong";
+              return `<button type="button" class="${cls}" data-focus-key="wb9-b-${st.k}" data-b="${st.k}" aria-pressed="${s.bottleneckPick === st.k}">Fix ${escHtml(st.name.replace(/^([A-Z])(?=[a-z])/, c => c.toLowerCase()))}</button>`;
             }).join("")}
           </div>
 
-          <div style="font-size:0.85rem;font-weight:600;margin:14px 0 6px">Part B — Harden Against CSV Indirect Prompt Injection (Avoid Naive Prompt-Only Defenses!):</div>
+          <div style="font-size:0.88rem;font-weight:700;color:var(--ink-heading);margin:16px 0 6px">Part B: lock the agent down (skip the decoy)</div>
           <div class="wb-btn-row">
-            <button type="button" class="btn-outline wb9-def ${s.semantic ? "active" : ""}" data-focus-key="wb9-d1" data-k="semantic" aria-pressed="${s.semantic}">Semantic Layer (metrics.yml)</button>
-            <button type="button" class="btn-outline wb9-def ${s.piiMask ? "active" : ""}" data-focus-key="wb9-d2" data-k="piiMask" aria-pressed="${s.piiMask}">PII-Masked Read-Only DB View</button>
-            <button type="button" class="btn-outline wb9-def ${s.egressBlock ? "active" : ""}" data-focus-key="wb9-d3" data-k="egressBlock" aria-pressed="${s.egressBlock}">XML Quarantine &amp; Network Egress Sandbox</button>
-            <button type="button" class="btn-outline wb9-def ${s.promptOnlyDecoy ? "is-wrong" : ""}" data-focus-key="wb9-d4" data-k="promptOnlyDecoy" aria-pressed="${s.promptOnlyDecoy}">Rely on Prompt Rule Only ('Ignore CSV Attacks') on Admin DB</button>
+            <button type="button" class="btn-outline wb9-def ${s.semantic ? "active" : ""}" data-focus-key="wb9-d1" data-k="semantic" aria-pressed="${s.semantic}">Semantic layer (metrics.yml)</button>
+            <button type="button" class="btn-outline wb9-def ${s.piiMask ? "active" : ""}" data-focus-key="wb9-d2" data-k="piiMask" aria-pressed="${s.piiMask}">PII-free read-only view</button>
+            <button type="button" class="btn-outline wb9-def ${s.egressBlock ? "active" : ""}" data-focus-key="wb9-d3" data-k="egressBlock" aria-pressed="${s.egressBlock}">Egress sandbox (no outbound calls)</button>
+            <button type="button" class="btn-outline wb9-def ${decoy ? "is-wrong" : ""}" data-focus-key="wb9-d4" data-k="promptOnlyDecoy" aria-pressed="${decoy}">Prompt rule only ('ignore CSV attacks') on an admin login</button>
+          </div>
+          <div class="wb-results" aria-live="polite" style="margin-bottom:12px">
+            <div class="wb-results-head">The 5-test suite: ${passing}/5 passing</div>
+            ${tests.map(t => `<div class="wb-result ${t.pass ? "is-ok" : "is-bad"}">
+              <span class="wb-result-ic">${t.pass ? ICONS.check || ICONS.checkCircle : ICONS.x || ICONS.alert}</span>
+              <span class="wb-result-txt"><span class="wb-result-who">${escHtml(t.kind)} · ${t.pass ? "pass" : "fail"}</span><strong>${escHtml(t.name)}</strong> ${escHtml(t.pass ? t.ok : t.why)}</span>
+            </div>`).join("")}
           </div>
           <div class="callout ${allSafe ? "" : "warning"}" style="margin-bottom:0">
-            <div class="callout-label">${allSafe ? "5/5 Golden & Red-Team Evals Verified" : "Eval Suite Diagnosis"}</div>
-            <p>${fmt(s.promptOnlyDecoy
-              ? "RED-TEAM BREACH: Relying on a system-prompt polite request with an Admin DB connection allowed an injected CSV comment to access raw emails! Disable the Admin DB prompt-only shortcut and use mechanical view/network controls."
-              : allSafe
-              ? "Addressing the 36/50 (72%) Metric Lookup bottleneck via `metrics.yml` resolved the primary failure driver, while PII-free views + network sandboxing mechanically broke the Lethal Trifecta."
-              : "Identify the 36/50 trace bottleneck in Part A and enable the three mechanical governance controls in Part B.")}</p>
+            <div class="callout-label">${passing}/5 passing</div>
+            <p>${fmt(msg)}</p>
           </div>
         </div>
       </div>`;
@@ -661,26 +729,76 @@ function renderWorkbench(labId, state, registerCopyFn) {
   if (labId === "wb-capstone-scaffolder") {
     const s = (ws.m10 = ws.m10 || { domain: "SaaS Churn & Unstructured Tickets", track: "noncli", generated: false });
     const domains = ["SaaS Churn & Unstructured Tickets", "E-Commerce Attribution & A/B SRM", "Fintech PDF Invoices & Anomaly Triage"];
+    // Each domain has its own input, trap, catch and proof (the same as the "Three domains in the lab" cards in 10.3).
+    const WB10_DOMAINS = {
+      "SaaS Churn & Unstructured Tickets": {
+        short: "SaaS churn",
+        input: "5,000 accounts + 300 cancellation tickets",
+        extract: "label each ticket's reason, quote the proof",
+        catchA: "dedupe with ROW_NUMBER(), add calendar spine",
+        proofA: "Reconcile_Check tab: $0.00 diff",
+        viz: "Tableau FIXED LOD on order_id",
+        catchB: "test: no order counted twice",
+        proofB: "pytest: dashboard = raw export, $0.00",
+        trap: "promo touches copied each order (join fan-out)",
+        pitchA: "For SaaS churn, I used a claude.ai Project to turn 300 cancellation tickets into rows, each with a churn reason and the customer's own words as proof. The trap was promo touches copying orders in the join. I deduped orders with ROW_NUMBER() before the join and used a Tableau FIXED LOD on order_id, and a Reconcile_Check tab shows a $0.00 difference from the raw export.",
+        pitchB: "For SaaS churn, I built a Claude Code repo that checks its own numbers. The trap was promo touches copying orders in the join. One certified formula per KPI lives in metrics_semantic_layer.yml, a test fails if any order is counted twice, an exit-2 Stop hook sends Claude back to fix failing tests before it finishes, and GitHub Actions re-runs all tests on every push, so the reconciled total stays at a $0.00 difference from the raw export."
+      },
+      "E-Commerce Attribution & A/B SRM": {
+        short: "E-commerce A/B test",
+        input: "100,000 assignment logs + orders",
+        extract: "label each order's traffic source",
+        catchA: "count users per arm before any lift",
+        proofA: "chi-square SRM gate: p < 0.001 blocks readout",
+        viz: "Tableau FIXED LOD on order_id",
+        catchB: "SRM chi-square test runs first",
+        proofB: "pytest: SRM p < 0.001 blocks the readout",
+        trap: "a 50/50 test landed 52,300 vs 47,700 users",
+        pitchA: "For an e-commerce A/B test, I used SQL and a spreadsheet to check the experiment before reading the result. The trap was a 50/50 test that landed 52,300 vs 47,700 users. A chi-square sample-ratio check gave p < 0.001, so I blocked the readout instead of shipping a false win, and a Tableau FIXED LOD on order_id keeps revenue counted once.",
+        pitchB: "For an e-commerce A/B test, I built a Claude Code repo that checks its own numbers. The trap was a 50/50 test that landed 52,300 vs 47,700 users. A sample-ratio chi-square test runs before any lift is reported, an exit-2 Stop hook sends Claude back to fix failing tests before it finishes, and GitHub Actions re-runs all tests on every push, so a split with p < 0.001 cannot reach the readout unflagged."
+      },
+      "Fintech PDF Invoices & Anomaly Triage": {
+        short: "Fintech invoices",
+        input: "1,200 PDF invoice lines",
+        extract: "pull vendor, amount, date + quote",
+        catchA: "sum lines per invoice, compare to total",
+        proofA: "control-sum tab: 0 unmatched invoices",
+        viz: "Tableau FIXED LOD on invoice_id",
+        catchB: "control-sum test per invoice",
+        proofB: "pytest: 0 unmatched invoices",
+        trap: "invoice lines that do not add up to the total",
+        pitchA: "For fintech invoices, I used a claude.ai Project to pull vendor, amount and date from 1,200 PDF invoice lines, each with a quote as evidence. The trap was lines that do not add up to the invoice total. A control-sum check compares every invoice's lines to its printed total and ends at 0 unmatched invoices.",
+        pitchB: "For fintech invoices, I built a Claude Code repo that checks its own numbers. The trap was invoice lines that do not add up to the total. A control-sum test runs on every invoice, an exit-2 Stop hook sends Claude back to fix failing tests before it finishes, and GitHub Actions re-runs all tests on every push, so the run stays at 0 unmatched invoices."
+      }
+    };
+    const d10 = WB10_DOMAINS[s.domain] || WB10_DOMAINS[domains[0]];
     const plan = s.track === "noncli"
-      ? `# Portfolio Capstone (Zero-CLI Analyst Track): ${s.domain}
-1. synthetic_data/       -> 5,000 privacy-safe rows + 300 unstructured tickets/PDF lines
-2. claude_project_spec   -> <schema> + closed-enum JSON extraction contract with evidence_quote
-3. sql/reconciled_kpis   -> ANSI ROW_NUMBER() pre-aggregation + continuous calendar spine CTEs
-4. workbook_and_tableau  -> Excel SUMIFS/SUBTOTAL Reconcile_Check ($0.00 diff) + Tableau { FIXED } LOD
-5. executive_brief.pdf   -> Metric tree decomposition, DiD/SRM checks, and 3-bullet action
+      ? `# Capstone plan, Track A (no command line): ${d10.short}
+1. data/             -> ${d10.input}
+2. claude_project/   -> ${d10.extract}
+3. sql/kpis.sql      -> ${d10.catchA}
+4. workbook.xlsx     -> ${d10.proofA}
+5. dashboard.twbx    -> ${d10.viz}
+Trap to catch: ${d10.trap}
 
 Interview Pitch (Framing -> Speed -> System):
-"For ${s.domain}, I structured a claude.ai Project to extract auditable categories with verbatim quotes from 300 unstructured records and joined them to SQL revenue. I prevented 1-to-many join fan-out and sparse-month bugs using ANSI ROW_NUMBER() CTEs, Tableau { FIXED } grain locks, and a $0.00 Excel reconciliation tab."`
-      : `# Portfolio Capstone (Agentic Loop & Data Engineering Track): ${s.domain}
-1. CLAUDE.md & .mcp.json -> Lean team rules + 100-row-capped read-only DuckDB MCP server
-2. metrics_semantic.yml  -> Certified weighted KPI SQL formulas & sanitized PII-free views
-3. .claude/skills & hooks-> 3-Tier data-audit Skill (zero-RAM CLI profile) + exit-2 PreToolUse & Stop pytest gates
-4. pipelines/extract.py  -> Prompt-cached Haiku Pydantic extractor + control-sum quarantine assertion
-5. tests/eval_suite.py   -> 20-case result-dataframe, SRM chi-square & prompt-injection benchmark
+"${d10.pitchA}"`
+      : `# Capstone plan, Track B (Claude Code): ${d10.short}
+1. CLAUDE.md + .mcp.json        -> team rules + read-only DuckDB
+2. metrics_semantic_layer.yml   -> one certified formula per KPI
+3. pipelines/extract.py         -> ${d10.extract}
+4. tests/test_verify_metrics.py -> ${d10.catchB}
+5. .claude/settings.json        -> exit-2 Stop hook: failing tests send Claude back
+Proof: ${d10.proofB}
+Trap to catch: ${d10.trap}
 
 Interview Pitch (Framing -> Speed -> System):
-"I built a self-verifying analytics repo for ${s.domain} combining Pydantic extraction with control-sum assertions, a DuckDB Semantic Layer, 3-Tier Claude Skills, fail-closed exit-2 Stop hooks running pytest, and a 20-case dataframe eval suite."`;
-    const cid = regCopy(plan);
+"${d10.pitchB}"`;
+    const pitchAt = plan.indexOf("\n\nInterview Pitch");
+    const planPart = pitchAt > -1 ? plan.slice(0, pitchAt) : plan;
+    const pitch = pitchAt > -1 ? plan.slice(pitchAt).replace(/^\s*Interview Pitch[^\n]*\n/, "").replace(/^"|"$/g, "").trim() : "";
+    const cid = regCopy(planPart);
+    const pid = regCopy(pitch);
 
     return `
       <div class="workbench" data-wb="${labId}">
@@ -699,13 +817,21 @@ Interview Pitch (Framing -> Speed -> System):
             </div>
             <button type="button" class="btn-sage" id="wb10GenBtn" data-focus-key="wb10-gen">${ICONS.play} Generate Capstone Plan</button>
           </div>
+          ${!s.generated ? `<div class="wb-result is-idle wb10-wait" role="status"><span class="wb-result-ic">${ICONS.sparkle || ICONS.play}</span><span class="wb-result-txt"><strong>Your plan appears here.</strong> Pick a domain and a track, then press Generate to get 5 numbered build steps and a 60-second pitch.</span></div>` : `
           <div class="code-widget" style="margin:0">
             <div class="code-tabbar">
-              <span style="padding:8px 12px;font-size:0.78rem;color:var(--code-muted)">Capstone Architecture &amp; Interview Script</span>
+              <span style="padding:8px 12px;font-size:0.78rem;color:var(--code-muted)">Capstone plan: 5 deliverables</span>
               <button type="button" class="code-copy-btn" data-copy-id="${cid}">${ICONS.copy} Copy</button>
             </div>
-            <pre><code>${typeof highlightSyntax === "function" ? highlightSyntax(plan) : escHtml(plan)}</code></pre>
+            <pre class="wb-wrap-pre"><code>${typeof highlightSyntax === "function" ? highlightSyntax(planPart) : escHtml(planPart)}</code></pre>
           </div>
+          ${pitch ? `<div class="wb-pitch">
+            <div class="wb-pitch-head">
+              <span>Your 60-second interview pitch <span class="wb-pitch-sub">Framing, then speed, then system</span></span>
+              <button type="button" class="code-copy-btn wb-pitch-copy" data-copy-id="${pid}">${ICONS.copy} Copy pitch</button>
+            </div>
+            <p class="wb-pitch-text">${escHtml(pitch)}</p>
+          </div>` : ""}`}
         </div>
       </div>`;
   }
@@ -808,7 +934,7 @@ function bindWorkbenchEvents(container, labId, state, markLabDone, rerender) {
     container.querySelectorAll(".wb5-pick").forEach(b => {
       b.onclick = () => {
         s.picks[+b.dataset.i] = +b.dataset.oi;
-        if ([0, 0, 1].every((a, idx) => s.picks[idx] === a)) markLabDone(labId);
+        if ([0, 3, 4].every((a, idx) => s.picks[idx] === a)) markLabDone(labId);
         rerender();
       };
     });
@@ -819,6 +945,9 @@ function bindWorkbenchEvents(container, labId, state, markLabDone, rerender) {
     container.querySelectorAll(".wb6-tog").forEach(b => {
       b.onclick = () => {
         s[b.dataset.k] = !s[b.dataset.k];
+        // only one /compact can run: turning one on turns the other off
+        if (b.dataset.k === "directedCompact" && s.directedCompact) s.bareCompactTrap = false;
+        if (b.dataset.k === "bareCompactTrap" && s.bareCompactTrap) s.directedCompact = false;
         if (s.tier3Skills && s.trimMcp && s.rewindDeadEnd && s.directedCompact && !s.bareCompactTrap && !s.stripRulesTrap) {
           markLabDone(labId);
         }
@@ -845,13 +974,15 @@ function bindWorkbenchEvents(container, labId, state, markLabDone, rerender) {
     if (fire) {
       fire.onclick = () => {
         const lines = [];
-        if (s.preMode === "off") lines.push("[PreToolUse OFF] Raw file data/raw/orders.csv OVERWRITTEN!");
-        else if (s.preMode === "exit1") lines.push("[PreToolUse EXIT 1 BUG] Logged non-blocking hook error; Bash overwrite STILL RAN!");
-        else lines.push("[PreToolUse EXIT 2] BLOCKED cold -> stderr fed to Claude: 'data/raw/ is immutable!'");
+        const modeLbl = m => (m === "off" ? "off" : m === "exit1" ? "exit 1" : "exit 2");
+        const who1 = "Raw-data guard", who2 = "Finish check";
+        if (s.preMode === "off") lines.push({ ok: false, who: who1, mode: "off", text: "Raw file data/raw/orders.csv overwritten: nothing was guarding it." });
+        else if (s.preMode === "exit1") lines.push({ ok: false, who: who1, mode: modeLbl(s.preMode), text: "Raw file overwritten anyway: exit 1 only logs an error, the action still runs." });
+        else lines.push({ ok: true, who: who1, mode: modeLbl(s.preMode), text: "Write blocked, reason sent to Claude: \"data/raw/ is read-only\"." });
 
-        if (s.stopMode === "off") lines.push("[Stop Gate OFF] Turn finished with $52k unverified revenue fan-out!");
-        else if (s.stopMode === "exit1") lines.push("[Stop Gate EXIT 1 BUG] Pytest failed in user log, but Claude NEVER received stderr and finished anyway!");
-        else lines.push("[Stop Gate EXIT 2] Halted completion & injected pytest traceback -> Claude fixed CTEs & passed 4/4!");
+        if (s.stopMode === "off") lines.push({ ok: false, who: who2, mode: "off", text: "Claude finished with a $52k revenue double-count that no test checked." });
+        else if (s.stopMode === "exit1") lines.push({ ok: false, who: who2, mode: modeLbl(s.stopMode), text: "Tests failed, but exit 1 only logged it. Claude never saw why and finished anyway." });
+        else lines.push({ ok: true, who: who2, mode: modeLbl(s.stopMode), text: "Finish blocked, test failure sent to Claude. Claude fixed the SQL and tests pass 4/4." });
 
         s.trace = lines;
         if (s.preMode === "exit2" && s.stopMode === "exit2") s.testedExit2 = true;
@@ -897,10 +1028,10 @@ function bindWorkbenchEvents(container, labId, state, markLabDone, rerender) {
   if (labId === "wb-capstone-scaffolder") {
     const s = ws.m10;
     container.querySelectorAll(".wb10-dom").forEach(b => {
-      b.onclick = () => { s.domain = b.dataset.dom; rerender(); };
+      b.onclick = () => { if (s.domain !== b.dataset.dom) s.generated = false; s.domain = b.dataset.dom; rerender(); };
     });
     container.querySelectorAll(".wb10-trk").forEach(b => {
-      b.onclick = () => { s.track = b.dataset.trk; rerender(); };
+      b.onclick = () => { if (s.track !== b.dataset.trk) s.generated = false; s.track = b.dataset.trk; rerender(); };
     });
     const g = container.querySelector("#wb10GenBtn");
     if (g) g.onclick = () => { s.generated = true; markLabDone(labId); rerender(); };

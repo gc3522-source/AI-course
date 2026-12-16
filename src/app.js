@@ -284,7 +284,9 @@ function updateTimerPill() {
 function persistState() {
   try {
     localStorage.setItem(ACTIVE_PLAYER_KEY, CURRENT_PLAYER);
-    localStorage.setItem(STATE_KEY_PREFIX + CURRENT_PLAYER, JSON.stringify(STATE));
+    // the hidden #view=kit gallery is never remembered as the learner's last view
+    const toSave = STATE.view === "kit" ? { ...STATE, view: "overview" } : STATE;
+    localStorage.setItem(STATE_KEY_PREFIX + CURRENT_PLAYER, JSON.stringify(toSave));
   } catch (_) {}
 }
 
@@ -296,7 +298,8 @@ function escHtml(s) {
 }
 
 function fmtInline(s) {
-  return escHtml(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+  // short inline code without spaces (IDs like `ERR-884`) never breaks across lines
+  return escHtml(s).replace(/`([^`]+)`/g, (_, c) => ((!/\s/.test(c) && c.length <= 32) || c.length <= 16 ? `<code class="nw">${c}</code>` : `<code>${c}</code>`));
 }
 
 function escAttr(s) {
@@ -660,6 +663,7 @@ function renderChromeAndSidebar() {
     btn.onclick = () => {
       const id = btn.dataset.modToggle;
       STATE.openModules[id] = !STATE.openModules[id];
+      if (STATE.openModules[id]) HAND_OPEN_MODULES.add(id); else HAND_OPEN_MODULES.delete(id);
       persistState();
       preserveFocusScroll(() => renderChromeAndSidebar());
     };
@@ -671,34 +675,338 @@ function renderChromeAndSidebar() {
       document.getElementById("lmsLayout").classList.remove("mobile-sidebar-open");
     };
   });
+
+  scrollSidebarToActiveLesson(tree);
+}
+
+/* Sidebar groups: opening a lesson shows only its own module, plus any module the learner opened by hand this visit. */
+const HAND_OPEN_MODULES = new Set();
+let SIDEBAR_SCROLLED_KEY = "";
+function openOnlyModule(modId) {
+  const next = { [modId]: true };
+  HAND_OPEN_MODULES.forEach(id => { if (STATE.openModules && STATE.openModules[id]) next[id] = true; });
+  STATE.openModules = next;
+}
+/* Keep the active lesson visible inside the sidebar's own scroller (never scrolls the page). Runs once per lesson. */
+function scrollSidebarToActiveLesson(tree) {
+  if (STATE.view !== "lesson" || STATE.lessonKey === SIDEBAR_SCROLLED_KEY) return;
+  const act = tree && tree.querySelector(".lesson-nav-btn.active");
+  const sc = document.getElementById("courseSidebar");
+  if (!act || !sc || typeof act.getBoundingClientRect !== "function") return;
+  SIDEBAR_SCROLLED_KEY = STATE.lessonKey;
+  if (sc.scrollHeight <= sc.clientHeight) return;
+  const r = act.getBoundingClientRect();
+  const sr = sc.getBoundingClientRect();
+  if (r.top < sr.top || r.bottom > sr.bottom) sc.scrollTop += r.top - sr.top - sr.height / 3;
 }
 
 function openLesson(lessonKey) {
   const found = FLAT_LESSONS.find(x => x.key === lessonKey) || FLAT_LESSONS[0];
   STATE.view = "lesson";
   STATE.lessonKey = found.key;
-  STATE.openModules[found.mod.id] = true;
+  openOnlyModule(found.mod.id);
   persistState();
+  URL_PUSH_NEXT = true;
   renderAll();
   if (typeof window.scrollTo === "function") window.scrollTo({ top: 0, behavior: "smooth" });
-  const activeSideEl = document.querySelector(".lesson-nav-btn.active");
-  if (activeSideEl && typeof activeSideEl.scrollIntoView === "function") {
-    activeSideEl.scrollIntoView({ block: "nearest" });
+  // Move keyboard / screen-reader focus to the new lesson's heading (the focus ring is hidden for tabindex=-1).
+  const h1 = document.querySelector("#mainWorkspace .lesson-h1");
+  if (h1 && typeof h1.focus === "function") {
+    h1.setAttribute("tabindex", "-1");
+    try { h1.focus({ preventScroll: true }); } catch (_) { /* older browsers */ }
   }
 }
 
-function renderLessonWorkspace(main) {
-  const idx = FLAT_LESSONS.findIndex(x => x.key === STATE.lessonKey);
-  const entry = FLAT_LESSONS[idx >= 0 ? idx : 0];
-  const { mod, les } = entry;
-  const prevEntry = idx > 0 ? FLAT_LESSONS[idx - 1] : null;
-  const nextEntry = idx < FLAT_LESSONS.length - 1 ? FLAT_LESSONS[idx + 1] : null;
-  const isCompleted = !!STATE.completedLessons[les.id];
+/* ---------- lesson page building blocks (shared by the visual-first layout and the fallback layout) ---------- */
+function getVisualLesson(les) {
+  if (typeof VISUAL_LESSONS === "undefined" || !VISUAL_LESSONS || !les) return null;
+  const vl = VISUAL_LESSONS[les.id];
+  return vl && typeof vl === "object" && typeof renderVisual === "function" ? vl : null;
+}
+
+function renderTextModeToggle(isFull) {
+  return `<button type="button" class="vl-textswitch" id="textModeBtn" data-focus-key="rm-toggle" aria-pressed="${isFull ? "true" : "false"}" title="Open every folded explanation on this page">
+    <span class="vl-switch-track" aria-hidden="true"></span><span>Show all text</span>
+  </button>`;
+}
+
+function renderLensControl(labelledBy) {
+  return `<div class="segmented-control" role="group" ${labelledBy ? `aria-labelledby="${labelledBy}"` : `aria-label="Show tips for"`}>
+    <button type="button" class="seg-btn lens-opt ${STATE.lens === "all" ? "active" : ""}" data-focus-key="lens-all" data-lens="all">Both</button>
+    <button type="button" class="seg-btn lens-opt ${STATE.lens === "analyst" ? "active" : ""}" data-focus-key="lens-an" data-lens="analyst">Analyst</button>
+    <button type="button" class="seg-btn lens-opt ${STATE.lens === "builder" ? "active" : ""}" data-focus-key="lens-bu" data-lens="builder">Builder</button>
+  </div>`;
+}
+
+/* Deterministic per-lesson shuffle of quiz options, so the right answer is not always in the same place.
+   Returns display order as original indexes; picks are still stored as original indexes (old picks stay valid). */
+function checkpointOrder(lessonId, n) {
+  let h = 2166136261;
+  const seed = `quiz:${lessonId}`;
+  for (let i = 0; i < seed.length; i++) { h ^= seed.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  const rnd = () => { h = (Math.imul(h ^ (h >>> 15), 2246822507) + 0x6D2B79F5) >>> 0; h ^= h >>> 13; return (h >>> 0) / 4294967296; };
+  const order = Array.from({ length: n }, (_, i) => i);
+  for (let i = n - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  return order;
+}
+
+function renderCheckpointHtml(les) {
   const pickedAns = STATE.checkPicks[les.id];
+  const letterLabels = ["A", "B", "C", "D", "E"];
+  const order = checkpointOrder(les.id, les.checkpoint.options.length);
+  return `
+    <section class="checkpoint-box reveal-card" id="sec-checkpoint">
+      <div class="checkpoint-head">
+        <span class="checkpoint-kicker">Knowledge Check</span>
+        <span class="tag-subtle sage">+20 XP</span>
+      </div>
+      <div class="checkpoint-q">${fmtInline(les.checkpoint.question)}</div>
+      <div class="checkpoint-options">
+        ${order.map((oi, pos) => {
+          const opt = les.checkpoint.options[oi];
+          let cls = "radio-opt cp-opt";
+          if (pickedAns === oi) cls += oi === les.checkpoint.answerIdx ? " is-correct" : " is-wrong";
+          return `<button type="button" class="${cls}" data-focus-key="cp-${les.id}-${oi}" data-oi="${oi}">
+            <span class="opt-letter">${letterLabels[pos] || pos + 1}</span>
+            <span class="opt-text">${fmtInline(opt)}</span>
+          </button>`;
+        }).join("")}
+      </div>
+      ${pickedAns !== undefined ? `
+        <div class="checkpoint-feedback ${pickedAns === les.checkpoint.answerIdx ? "" : "wrong"}">
+          <strong>${pickedAns === les.checkpoint.answerIdx ? "Spot on." : "Not quite. Revisit the idea above."}</strong>
+          ${fmtInline(les.checkpoint.explanation)}
+        </div>` : ""}
+    </section>`;
+}
 
-  const showAnalyst = STATE.lens === "all" || STATE.lens === "analyst";
-  const showBuilder = STATE.lens === "all" || STATE.lens === "builder";
+function renderPracticeHtml(les, extraCls = "") {
+  if (!les.tryIt || !les.tryIt.length) return "";
+  return `
+    <section class="practice-card reveal-card ${extraCls}" id="sec-practice">
+      <div class="checkpoint-head">
+        <span class="checkpoint-kicker">Practice on your own · 10 min</span>
+        <span class="tag-subtle">+10 XP each</span>
+      </div>
+      <ul class="practice-checklist">
+        ${les.tryIt.map((item, ti) => {
+          const tk = `${les.id}:${ti}`;
+          return `
+            <li class="practice-row">
+              <label>
+                <input type="checkbox" class="tryit-chk" data-focus-key="try-${tk}" data-tk="${tk}" ${STATE.completedTryIt[tk] ? "checked" : ""}>
+                <span>${fmtInline(item)}</span>
+              </label>
+            </li>`;
+        }).join("")}
+      </ul>
+    </section>`;
+}
 
+/* Module images whose baked-in heading no longer matches the module: a strip in the image's own paper colour
+   covers the old heading (m5.jpg says "A/B Experimentation & Causal Inference"; the module is broader). */
+const THUMB_RETITLE = { 5: "Python Automation & Experiment Rigor" };
+
+function renderPagerHtml(prevEntry, nextEntry, isCompleted) {
+  return `
+    <footer class="lesson-pager-card">
+      <div>
+        ${prevEntry
+          ? `<button type="button" class="pager-prev-btn" id="prevLesBtn">
+              ${ICONS.chevronLeft}
+              <span class="pager-prev-meta">
+                <span class="pager-eyebrow">Previous · ${escHtml(prevEntry.les.id)}</span>
+                <span class="pager-title">${escHtml(prevEntry.les.title)}</span>
+              </span>
+            </button>`
+          : `<button type="button" class="pager-prev-btn" id="backHomeBtn">
+              ${ICONS.chevronLeft}
+              <span class="pager-prev-meta">
+                <span class="pager-eyebrow">Studio Home</span>
+                <span class="pager-title">All 10 Modules</span>
+              </span>
+            </button>`}
+      </div>
+      <div class="pager-next-wrap">
+        <button type="button" class="${isCompleted ? "btn-outline" : "btn-sage"}" id="completeNextBtn">
+          <span>${isCompleted
+            ? (nextEntry ? `Next: Lesson ${escHtml(nextEntry.les.id)}` : "Open Interview Deck")
+            : (nextEntry ? "Mark Complete & Continue" : "Complete Final Lesson")}</span>
+          ${ICONS.arrowRight}
+        </button>
+      </div>
+    </footer>`;
+}
+
+function renderLessonHeroTop(mod, les, isCompleted) {
+  return `
+    <div class="lesson-breadcrumb">
+      <span class="crumb-path">Module ${String(mod.num).padStart(2, "0")} · ${escHtml(mod.title)}</span>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <span class="tag-subtle ${les.type === "Interactive Lab" ? "ochre" : "slate"}">${escHtml(les.type)}</span>
+        <span class="tag-subtle">${escHtml(les.duration)} · +${les.xp} XP</span>
+        ${isCompleted ? `<span class="tag-subtle ok">${ICONS.checkCircle} Completed</span>` : ""}
+      </div>
+    </div>
+    <h1 class="lesson-h1"><span class="lesson-num-accent">${escHtml(les.id)}</span> ${escHtml(les.title)}</h1>`;
+}
+
+function estimateReadMin(html) {
+  const words = String(html || "").replace(/<[^>]+>/g, " ").split(/\s+/).filter(Boolean).length;
+  return Math.max(1, Math.round(words / 200));
+}
+
+function renderProseSections(sections, idxs) {
+  return `<div class="vl-prose">${idxs.map(i => `
+    <div class="vl-prose-sec" id="sec-p-${i}">
+      <h3>${escHtml(sections[i].heading)}</h3>
+      ${sections[i].bodyHtml}
+    </div>`).join("")}</div>`;
+}
+
+/* Visual-first lesson layout (docs/VISUAL_CONTRACT.md → "Lesson page layout") */
+function renderVisualLessonArticle(ctx) {
+  const { mod, les, vl, isCompleted, isFull, showAnalyst, showBuilder } = ctx;
+  const K = les.id;
+  const concepts = (Array.isArray(vl.concepts) ? vl.concepts : []).filter(Boolean);
+  const sections = Array.isArray(les.sections) ? les.sections : [];
+  const used = new Set();
+  concepts.forEach(c => { if (Number.isInteger(c.sectionIdx) && sections[c.sectionIdx]) used.add(c.sectionIdx); });
+  const leftovers = sections.map((_, i) => i).filter(i => !used.has(i));
+  const tips = vl.tips && typeof vl.tips === "object" ? vl.tips : {};
+
+  const mapPills = [
+    ...concepts.map((c, i) => `<a class="vl-map-pill" href="#vl-c-${i}"><span class="vl-map-num">${i + 1}</span>${escHtml(c.title || `Idea ${i + 1}`)}</a>`),
+    vl.tryIt ? `<a class="vl-map-pill is-extra" href="#vl-try">${ICONS.target || ""}Try it</a>` : "",
+    les.labId ? `<a class="vl-map-pill is-extra" href="#sec-workbench">${ICONS.flask || ""}Lab</a>` : "",
+    `<a class="vl-map-pill is-extra" href="#sec-checkpoint">${ICONS.question || ""}Quiz</a>`
+  ].join("");
+
+  const conceptCards = concepts.map((c, i) => {
+    const sec = Number.isInteger(c.sectionIdx) ? sections[c.sectionIdx] : null;
+    const chips = (c.analogy || c.pitfall) ? `
+      <div class="vl-chips">
+        ${c.analogy ? `<div class="vl-chip vk-tone-info"><span class="vl-chip-ico">${ICONS.lightbulb || ""}</span><span><strong>Think of it like</strong>${fmtInline(c.analogy)}</span></div>` : ""}
+        ${c.pitfall ? `<div class="vl-chip vk-tone-warn"><span class="vl-chip-ico">${ICONS.alert || ""}</span><span><strong>Common mistake</strong>${fmtInline(c.pitfall)}</span></div>` : ""}
+      </div>` : "";
+    return `
+      <section class="vl-card vl-concept reveal-card" id="vl-c-${i}">
+        <div class="vl-concept-head">
+          <span class="vl-concept-num">${i + 1}</span>
+          <div><span class="vl-eyebrow">Idea ${i + 1} of ${concepts.length}</span><h2>${escHtml(c.title || "")}</h2></div>
+        </div>
+        ${c.headline ? `<p class="vl-headline">${fmtInline(c.headline)}</p>` : ""}
+        ${c.visual ? renderVisual(c.visual, `${K}/c${i}/visual`) : ""}
+        ${c.example ? `
+          <div class="vl-example">
+            <div class="vl-example-head"><span class="vl-example-tag">${ICONS.flask || ""}Example</span>${c.example.title ? `<span class="vl-example-title">${fmtInline(c.example.title)}</span>` : ""}</div>
+            ${renderVisual(c.example, `${K}/c${i}/example`, { hideTitle: true })}
+          </div>` : ""}
+        ${chips}
+        ${sec ? vkFold({ key: `${K}/c${i}/details`, summary: "Read the details", hint: `${estimateReadMin(sec.bodyHtml)} min read`, open: isFull, body: renderProseSections(sections, [c.sectionIdx]) }) : ""}
+      </section>`;
+  }).join("");
+
+  const tipsRow = [
+    showAnalyst && tips.analyst ? `<div class="vl-tip vk-tone-info"><span class="vl-tip-ico">${ICONS.database}</span><div><strong>Analyst tip</strong><p>${fmtInline(tips.analyst)}</p></div></div>` : "",
+    showBuilder && tips.builder ? `<div class="vl-tip vk-tone-violet"><span class="vl-tip-ico">${ICONS.terminal}</span><div><strong>Builder tip</strong><p>${fmtInline(tips.builder)}</p></div></div>` : ""
+  ].join("");
+  const fullNotes = [
+    showAnalyst && les.analystCallout ? `<div class="callout"><div class="callout-label">${ICONS.database} Data Analyst &amp; Interview Lens</div><p>${fmtInline(les.analystCallout)}</p></div>` : "",
+    showBuilder && les.builderCallout ? `<div class="callout builder"><div class="callout-label">${ICONS.terminal} Systems &amp; Agentic Builder Lens</div><p>${fmtInline(les.builderCallout)}</p></div>` : ""
+  ].join("");
+
+  const hasTips = !!(tips.analyst || tips.builder || les.analystCallout || les.builderCallout);
+
+  const codeFold = les.codeTabs && les.codeTabs.length ? vkFold({
+    key: `${K}/code`, summary: "Show the full code", icon: "code", open: isFull,
+    hint: `${les.codeTabs.length} ${les.codeTabs.length === 1 ? "file" : "files"}`,
+    cls: "vl-code-fold", body: renderCodeWidget(les.id, les.codeTabs).replace("code-widget reveal-card", "code-widget")
+  }) : "";
+
+  return `
+    <article class="lesson-flow vl-flow">
+      <header class="lesson-hero-card">
+        ${renderLessonHeroTop(mod, les, isCompleted)}
+        ${vl.goal ? `<div class="vl-goal"><span class="vl-goal-ico">${ICONS.target || ""}</span><div><span class="vl-goal-lbl">Your goal</span><span class="vl-goal-text">${fmtInline(vl.goal)}</span></div></div>` : ""}
+        ${isFull && les.lead ? `<p class="vl-lead-full">${fmtInline(les.lead)}</p>` : ""}
+        <nav class="vl-map" aria-label="Lesson map">${mapPills}</nav>
+        <div class="vl-controls">${renderTextModeToggle(isFull)}</div>
+      </header>
+
+      ${vl.hook || (vl.terms && vl.terms.length) ? `
+        <div class="vl-section-gap">
+          ${vl.hook ? `<div class="vl-hook"><span class="vl-hook-ico">${ICONS.question || ""}</span><p>${fmtInline(vl.hook)}</p></div>` : ""}
+          ${vkRenderTerms(vl.terms, `${K}/terms`)}
+        </div>` : ""}
+
+      ${vl.bigPicture ? `
+        <section class="vl-card vl-bigpic" id="vl-big">
+          <span class="vl-eyebrow">${ICONS.map || ""}The big picture</span>
+          ${renderVisual(vl.bigPicture, `${K}/big`)}
+        </section>` : ""}
+
+      ${conceptCards}
+
+      ${leftovers.length ? vkFold({ key: `${K}/more`, summary: "More details from this lesson", icon: "book", hint: `${leftovers.length} ${leftovers.length === 1 ? "section" : "sections"}`, open: isFull, body: renderProseSections(sections, leftovers) }) : ""}
+
+      ${vkRenderVideo(les.id)}
+
+      ${codeFold}
+
+      ${les.labId ? `<div id="sec-workbench" class="reveal-card"></div>` : ""}
+
+      ${vl.tryIt ? `
+        <section class="vl-card vl-tryit reveal-card" id="vl-try">
+          <span class="vl-eyebrow">${ICONS.target || ""}Try it yourself</span>
+          ${renderVisual(vl.tryIt, `${K}/try`)}
+        </section>` : ""}
+
+      ${hasTips ? `
+        <div class="vl-section-gap" id="sec-tips">
+          <div class="vl-tips-head"><span class="vl-tips-lbl" id="vl-tips-lbl">Tips for</span>${renderLensControl("vl-tips-lbl")}</div>
+          ${tipsRow ? `<div class="vl-tips">${tipsRow}</div>` : ""}
+          ${fullNotes ? vkFold({ key: `${K}/notes`, summary: "Full analyst &amp; builder notes", icon: "users", open: isFull, body: `<div class="perspective-grid">${fullNotes}</div>` }) : ""}
+        </div>` : ""}
+
+      ${renderCheckpointHtml(les)}
+      ${renderPracticeHtml(les, "vl-practice")}
+      ${vkRenderRecap(vl.recap, "vl-recap")}
+      ${renderPagerHtml(ctx.prevEntry, ctx.nextEntry, isCompleted)}
+    </article>
+
+    <aside class="right-rail" aria-label="Lesson map and key words">
+      <div class="rail-card">
+        <div class="rail-heading">Lesson map</div>
+        <ul class="toc-list">
+          ${vl.bigPicture ? `<li><a href="#vl-big">Big picture</a></li>` : ""}
+          ${concepts.map((c, i) => `<li><a href="#vl-c-${i}"><span class="toc-num">${i + 1}</span> ${escHtml(c.title || "")}</a></li>`).join("")}
+          ${vl.tryIt ? `<li><a href="#vl-try">Try it</a></li>` : ""}
+          ${les.labId ? `<li><a href="#sec-workbench">Lab</a></li>` : ""}
+          <li><a href="#sec-checkpoint">Knowledge check</a></li>
+          ${vl.recap ? `<li><a href="#vl-recap">Recap</a></li>` : ""}
+        </ul>
+      </div>
+      ${Array.isArray(vl.terms) && vl.terms.filter(t => t && t.term).length ? `
+        <div class="rail-card rail-terms${RAIL_TERMS_SHOWN[les.id] ? "" : " is-waiting"}" data-after-terms>
+          <div class="rail-heading">Key words <span class="rail-heading-sub">(from above)</span></div>
+          <dl class="rail-terms-list">${vl.terms.filter(t => t && t.term).slice(0, 6).map(t => `<div><dt>${railNoBreak(fmtInline(t.term))}</dt><dd>${railNoBreak(fmtInline(t.plain || ""))}</dd></div>`).join("")}</dl>
+        </div>` : vl.goal ? `
+        <div class="rail-card rail-terms">
+          <div class="rail-heading">Your goal</div>
+          <p class="rail-goal">${fmtInline(vl.goal)}</p>
+        </div>` : ""}
+    </aside>`;
+}
+
+/* short inline code in the narrow rail (`claude -p`, `ERR-884`) stays on one line; long paths may still wrap */
+function railNoBreak(html) {
+  return String(html).replace(/<code>([^<]{1,24})<\/code>/g, '<code class="nw">$1</code>');
+}
+
+/* Fallback layout for lessons without a VISUAL_LESSONS entry (the pre-kit page, minus the old mode switch) */
+function renderClassicLessonArticle(ctx) {
+  const { mod, les, isCompleted, isFull, showAnalyst, showBuilder } = ctx;
   const tocAnchors = [
     ...les.sections.map((s, si) => [`sec-p-${si}`, s.heading]),
     ...(les.diagram ? [["sec-diagram", "Architecture Diagram"]] : []),
@@ -706,13 +1014,8 @@ function renderLessonWorkspace(main) {
     ...(les.labId ? [["sec-workbench", "Interactive Workbench"]] : []),
     ["sec-checkpoint", "Knowledge Check"]
   ];
-
-  const isVisualMode = (STATE.readingMode || "visual") === "visual";
-  const vg = (typeof LESSON_VISUAL_GUIDES !== "undefined" && LESSON_VISUAL_GUIDES[les.id]) ? LESSON_VISUAL_GUIDES[les.id] : null;
-  const modImgSrc = `./visuals/m${mod.num}.jpg`;
-
   const renderSectionBody = (bodyHtml, idx) => {
-    if (!isVisualMode) return bodyHtml;
+    if (isFull) return bodyHtml;
     const pMatches = bodyHtml.match(/<p[\s\S]*?<\/p>/gi) || [];
     if (pMatches.length <= 1) return bodyHtml;
     const firstP = pMatches[0];
@@ -725,9 +1028,7 @@ function renderLessonWorkspace(main) {
         <div class="visual-deep-dive-body">${restHtml}</div>
       </details>`;
   };
-
   const stepperRaw = [
-    ["sec-visual", "Visual Guide"],
     ["sec-p-0", "Concepts"],
     ...(les.diagram ? [["sec-diagram", "Visual Map"]] : []),
     ...(les.codeTabs ? [["sec-code", "Code Studio"]] : []),
@@ -736,218 +1037,109 @@ function renderLessonWorkspace(main) {
   ];
   const stepperItems = stepperRaw.map(([aid, lbl], i) => [aid, String(i + 1).padStart(2, "0"), lbl]);
 
-  const letterLabels = ["A", "B", "C", "D", "E"];
-
-  main.innerHTML = `
-    <div class="lesson-stage">
-      <article class="lesson-flow">
-        <header class="lesson-hero-card">
-          <div class="lesson-breadcrumb">
-            <span class="crumb-path">Module ${String(mod.num).padStart(2, "0")} · ${escHtml(mod.title)}</span>
-            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-              <span class="tag-subtle ${les.type === "Interactive Lab" ? "ochre" : "slate"}">${escHtml(les.type)}</span>
-              <span class="tag-subtle">${escHtml(les.duration)} · +${les.xp} XP</span>
-              ${isCompleted ? `<span class="tag-subtle ok">${ICONS.checkCircle} Completed</span>` : ""}
-            </div>
+  return `
+    <article class="lesson-flow">
+      <header class="lesson-hero-card">
+        ${renderLessonHeroTop(mod, les, isCompleted)}
+        <p class="lesson-lead">${fmtInline(les.lead)}</p>
+        <div class="lesson-hero-controls">
+          <nav class="lesson-stepper" aria-label="Lesson sections">
+            ${stepperItems.map(([aid, num, lbl]) => `<a href="#${aid}" class="stepper-pill"><span class="stepper-num">${num}</span><span>${escHtml(lbl)}</span></a>`).join("")}
+          </nav>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            ${renderTextModeToggle(isFull)}
+            ${renderLensControl()}
           </div>
+        </div>
+      </header>
 
-          <h1 class="lesson-h1"><span class="lesson-num-accent">${escHtml(les.id)}</span> ${escHtml(les.title)}</h1>
-          <p class="lesson-lead">${fmtInline(les.lead)}</p>
-
-          <div class="lesson-hero-controls">
-            <nav class="lesson-stepper" aria-label="Lesson sections">
-              ${stepperItems.map(([aid, num, lbl]) => `<a href="#${aid}" class="stepper-pill"><span class="stepper-num">${num}</span><span>${escHtml(lbl)}</span></a>`).join("")}
-            </nav>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-              <div class="segmented-control" role="group" aria-label="Reading style">
-                <button type="button" class="seg-btn rmode-opt ${isVisualMode ? "active" : ""}" data-focus-key="rm-vis" data-rmode="visual">Visual Mode</button>
-                <button type="button" class="seg-btn rmode-opt ${!isVisualMode ? "active" : ""}" data-focus-key="rm-full" data-rmode="full">Full Read</button>
-              </div>
-              <div class="segmented-control" role="group" aria-label="Filter role perspective notes">
-                <button type="button" class="seg-btn lens-opt ${STATE.lens === "all" ? "active" : ""}" data-focus-key="lens-all" data-lens="all">Both</button>
-                <button type="button" class="seg-btn lens-opt ${STATE.lens === "analyst" ? "active" : ""}" data-focus-key="lens-an" data-lens="analyst">Analyst</button>
-                <button type="button" class="seg-btn lens-opt ${STATE.lens === "builder" ? "active" : ""}" data-focus-key="lens-bu" data-lens="builder">Builder</button>
-              </div>
+      <div class="prose-section">
+        ${les.sections.map((sec, si) => `
+          <section class="concept-card reveal-card" id="sec-p-${si}">
+            <div class="concept-card-head">
+              <span class="concept-index">${String(si + 1).padStart(2, "0")}</span>
+              <h2>${escHtml(sec.heading)}</h2>
             </div>
-          </div>
-        </header>
-
-        ${vg ? `
-          <section class="visual-brief-card" id="sec-visual">
-            <div class="visual-brief-top">
-              <div class="visual-brief-copy">
-                <span class="section-eyebrow">Visual Mental Model · 5-Second Overview</span>
-                <p class="visual-tldr">${fmtInline(vg.tldr)}</p>
-                <div class="visual-analogy-box">
-                  <span class="visual-analogy-tag">Everyday Analogy</span>
-                  <span>${fmtInline(vg.analogy)}</span>
-                </div>
-              </div>
-              <figure class="visual-hero-img-wrap">
-                <img src="${modImgSrc}" alt="Visual diagram for Module ${mod.num}: ${escAttr(mod.title)}" loading="lazy" onerror="this.closest('figure').style.display='none'">
-                <figcaption>Module ${mod.num} Visual Map</figcaption>
-              </figure>
+            <div class="concept-card-body">
+              ${renderSectionBody(sec.bodyHtml, si)}
             </div>
+          </section>`).join("")}
 
-            <div class="visual-flow-strip" aria-label="Visual step-by-step flow">
-              ${vg.flow.map((st, fi) => `
-                <div class="vflow-node tone-${escAttr(st.tone || "orange")}">
-                  <span class="vflow-step">0${fi + 1}</span>
-                  <strong class="vflow-lbl">${escHtml(st.label)}</strong>
-                  <span class="vflow-sub">${escHtml(st.sub)}</span>
-                </div>
-                ${fi < vg.flow.length - 1 ? `<span class="vflow-arrow" aria-hidden="true">${ICONS.arrowRight}</span>` : ""}
-              `).join("")}
-            </div>
+        ${les.diagram ? renderArchFigure(les.id, les.diagram) : ""}
+        ${les.codeTabs ? renderCodeWidget(les.id, les.codeTabs) : ""}
+        ${les.labId ? `<div id="sec-workbench" class="reveal-card"></div>` : ""}
 
-            ${vg.beforeAfter ? `
-              <div class="before-after-grid">
-                <div class="ba-card ba-bad">
-                  <div class="ba-badge bad">Avoid This Trap</div>
-                  <h3 class="ba-title">${escHtml(vg.beforeAfter.badTitle)}</h3>
-                  <div class="ba-example">${fmtInline(vg.beforeAfter.badExample)}</div>
-                  <p class="ba-why">${fmtInline(vg.beforeAfter.badWhy)}</p>
-                </div>
-                <div class="ba-card ba-good">
-                  <div class="ba-badge good">Do This Instead</div>
-                  <h3 class="ba-title">${escHtml(vg.beforeAfter.goodTitle)}</h3>
-                  <div class="ba-example">${fmtInline(vg.beforeAfter.goodExample)}</div>
-                  <p class="ba-why">${fmtInline(vg.beforeAfter.goodWhy)}</p>
-                </div>
+        ${(showAnalyst && les.analystCallout) || (showBuilder && les.builderCallout) ? `
+          <div class="perspective-grid reveal-card">
+            ${showAnalyst && les.analystCallout ? `
+              <div class="callout">
+                <div class="callout-label">${ICONS.database} Data Analyst &amp; Interview Lens</div>
+                <p>${fmtInline(les.analystCallout)}</p>
               </div>` : ""}
-          </section>` : ""}
+            ${showBuilder && les.builderCallout ? `
+              <div class="callout builder">
+                <div class="callout-label">${ICONS.terminal} Systems &amp; Agentic Builder Lens</div>
+                <p>${fmtInline(les.builderCallout)}</p>
+              </div>` : ""}
+          </div>` : ""}
+      </div>
 
-        <div class="prose-section">
-          ${les.sections.map((sec, si) => `
-            <section class="concept-card reveal-card" id="sec-p-${si}">
-              <div class="concept-card-head">
-                <span class="concept-index">${String(si + 1).padStart(2, "0")}</span>
-                <h2>${escHtml(sec.heading)}</h2>
-              </div>
-              <div class="concept-card-body">
-                ${renderSectionBody(sec.bodyHtml, si)}
-              </div>
-            </section>`).join("")}
+      ${renderCheckpointHtml(les)}
+      ${renderPracticeHtml(les)}
+      ${renderPagerHtml(ctx.prevEntry, ctx.nextEntry, isCompleted)}
+    </article>
 
-          ${les.diagram ? renderArchFigure(les.id, les.diagram) : ""}
-          ${les.codeTabs ? renderCodeWidget(les.id, les.codeTabs) : ""}
-          ${les.labId ? `<div id="sec-workbench" class="reveal-card"></div>` : ""}
+    <aside class="right-rail" aria-label="Lesson outline and summary">
+      <div class="rail-card">
+        <div class="rail-heading">On This Page</div>
+        <ul class="toc-list">
+          ${tocAnchors.map(([aid, label], ti) => `<li><a href="#${aid}" class="${ti === 0 ? "active" : ""}">${escHtml(label)}</a></li>`).join("")}
+        </ul>
+      </div>
+      <div class="rail-card rail-takeaway">
+        <div class="rail-heading">Key Takeaway</div>
+        <p style="margin:0;color:var(--ink-body);line-height:1.54">${fmtInline(les.takeaway)}</p>
+      </div>
+      <div class="rail-card">
+        <div class="rail-heading">Curriculum Basis</div>
+        <p style="margin:0;color:var(--ink-muted);line-height:1.48">${escHtml(mod.sourceBasis)}</p>
+      </div>
+    </aside>`;
+}
 
-          ${(showAnalyst && les.analystCallout) || (showBuilder && les.builderCallout) ? `
-            <div class="perspective-grid reveal-card">
-              ${showAnalyst && les.analystCallout ? `
-                <div class="callout">
-                  <div class="callout-label">${ICONS.database} Data Analyst &amp; Interview Lens</div>
-                  <p>${fmtInline(les.analystCallout)}</p>
-                </div>` : ""}
-              ${showBuilder && les.builderCallout ? `
-                <div class="callout builder">
-                  <div class="callout-label">${ICONS.terminal} Systems &amp; Agentic Builder Lens</div>
-                  <p>${fmtInline(les.builderCallout)}</p>
-                </div>` : ""}
-            </div>` : ""}
-        </div>
+function renderLessonWorkspace(main) {
+  const idx = FLAT_LESSONS.findIndex(x => x.key === STATE.lessonKey);
+  const entry = FLAT_LESSONS[idx >= 0 ? idx : 0];
+  const { mod, les } = entry;
+  const vl = getVisualLesson(les);
+  const ctx = {
+    mod, les, vl,
+    prevEntry: idx > 0 ? FLAT_LESSONS[idx - 1] : null,
+    nextEntry: idx < FLAT_LESSONS.length - 1 ? FLAT_LESSONS[idx + 1] : null,
+    isCompleted: !!STATE.completedLessons[les.id],
+    isFull: (STATE.readingMode || "visual") === "full",
+    showAnalyst: STATE.lens === "all" || STATE.lens === "analyst",
+    showBuilder: STATE.lens === "all" || STATE.lens === "builder"
+  };
+  const { prevEntry, nextEntry } = ctx;
 
-        <section class="checkpoint-box reveal-card" id="sec-checkpoint">
-          <div class="checkpoint-head">
-            <span class="checkpoint-kicker">Formative Knowledge Check</span>
-            <span class="tag-subtle sage">+20 XP</span>
-          </div>
-          <div class="checkpoint-q">${fmtInline(les.checkpoint.question)}</div>
-          <div class="checkpoint-options">
-            ${les.checkpoint.options.map((opt, oi) => {
-              let cls = "radio-opt cp-opt";
-              if (pickedAns === oi) {
-                cls += oi === les.checkpoint.answerIdx ? " is-correct" : " is-wrong";
-              }
-              return `<button type="button" class="${cls}" data-focus-key="cp-${les.id}-${oi}" data-oi="${oi}">
-                <span class="opt-letter">${letterLabels[oi] || oi + 1}</span>
-                <span class="opt-text">${fmtInline(opt)}</span>
-              </button>`;
-            }).join("")}
-          </div>
-          ${pickedAns !== undefined ? `
-            <div class="checkpoint-feedback ${pickedAns === les.checkpoint.answerIdx ? "" : "wrong"}">
-              <strong>${pickedAns === les.checkpoint.answerIdx ? "Spot on." : "Revisit the mechanism above."}</strong>
-              ${fmtInline(les.checkpoint.explanation)}
-            </div>` : ""}
-        </section>
-
-        ${les.tryIt && les.tryIt.length ? `
-          <section class="practice-card reveal-card">
-            <div class="checkpoint-head">
-              <span class="checkpoint-kicker">10-Minute Applied Practice</span>
-              <span class="tag-subtle">+10 XP each</span>
-            </div>
-            <ul class="practice-checklist">
-              ${les.tryIt.map((item, ti) => {
-                const tk = `${les.id}:${ti}`;
-                return `
-                  <li class="practice-row">
-                    <label>
-                      <input type="checkbox" class="tryit-chk" data-focus-key="try-${tk}" data-tk="${tk}" ${STATE.completedTryIt[tk] ? "checked" : ""}>
-                      <span>${fmtInline(item)}</span>
-                    </label>
-                  </li>`;
-              }).join("")}
-            </ul>
-          </section>` : ""}
-
-        <footer class="lesson-pager-card">
-          <div>
-            ${prevEntry
-              ? `<button type="button" class="pager-prev-btn" id="prevLesBtn">
-                  ${ICONS.chevronLeft}
-                  <span class="pager-prev-meta">
-                    <span class="pager-eyebrow">Previous · ${escHtml(prevEntry.les.id)}</span>
-                    <span class="pager-title">${escHtml(prevEntry.les.title)}</span>
-                  </span>
-                </button>`
-              : `<button type="button" class="pager-prev-btn" id="backHomeBtn">
-                  ${ICONS.chevronLeft}
-                  <span class="pager-prev-meta">
-                    <span class="pager-eyebrow">Studio Home</span>
-                    <span class="pager-title">All 10 Modules</span>
-                  </span>
-                </button>`}
-          </div>
-          <div style="display:flex;gap:8px;align-items:center;justify-content:flex-end">
-            <button type="button" class="${isCompleted ? "btn-outline" : "btn-sage"}" id="completeNextBtn">
-              <span>${isCompleted
-                ? (nextEntry ? `Next: Lesson ${escHtml(nextEntry.les.id)}` : "Open Interview Deck")
-                : (nextEntry ? "Mark Complete & Continue" : "Complete Final Lesson")}</span>
-              ${ICONS.arrowRight}
-            </button>
-          </div>
-        </footer>
-      </article>
-
-      <aside class="right-rail" aria-label="Lesson outline and summary">
-        <div class="rail-card">
-          <div class="rail-heading">On This Page</div>
-          <ul class="toc-list">
-            ${tocAnchors.map(([aid, label], ti) => `<li><a href="#${aid}" class="${ti === 0 ? "active" : ""}">${escHtml(label)}</a></li>`).join("")}
-          </ul>
-        </div>
-        <div class="rail-card rail-takeaway">
-          <div class="rail-heading">Key Takeaway</div>
-          <p style="margin:0;color:var(--ink-body);line-height:1.54">${fmtInline(les.takeaway)}</p>
-        </div>
-        <div class="rail-card">
-          <div class="rail-heading">Curriculum Basis</div>
-          <p style="margin:0;color:var(--ink-muted);line-height:1.48">${escHtml(mod.sourceBasis)}</p>
-        </div>
-      </aside>
+  const lessonHtml = `
+    <div class="lesson-stage${vl ? " is-visual" : ""}">
+      ${vl ? renderVisualLessonArticle(ctx) : renderClassicLessonArticle(ctx)}
     </div>`;
+  // keep a playing video alive across re-renders (quiz answers, practice ticks, lens changes)
+  if (typeof vkSwapHtml === "function") vkSwapHtml(main, lessonHtml);
+  else main.innerHTML = lessonHtml;
 
-  main.querySelectorAll(".rmode-opt").forEach(b => {
-    b.onclick = () => {
-      STATE.readingMode = b.dataset.rmode;
+  const textBtn = main.querySelector("#textModeBtn");
+  if (textBtn) {
+    textBtn.onclick = () => {
+      STATE.readingMode = STATE.readingMode === "full" ? "visual" : "full";
       persistState();
       preserveFocusScroll(() => renderAll());
-      notify(STATE.readingMode === "visual" ? "Visual Mode: diagrams, examples & bite-sized cards" : "Full Read Mode: expanded prose");
+      notify(STATE.readingMode === "full" ? "Showing all text: every explanation is open" : "Visual-first: explanations folded");
     };
-  });
+  }
 
   main.querySelectorAll(".lens-opt").forEach(b => {
     b.onclick = () => {
@@ -1017,6 +1209,11 @@ function renderLessonWorkspace(main) {
       }
       persistState();
       preserveFocusScroll(() => renderAll());
+      // the feedback box is rebuilt with the page, so announce it through the persistent live region
+      if (typeof vkAnnounce === "function") {
+        const ok = oi === les.checkpoint.answerIdx;
+        vkAnnounce(`${ok ? "Spot on." : "Not quite. Revisit the idea above."} ${String(les.checkpoint.explanation || "").replace(/<[^>]+>/g, "")}`);
+      }
     };
   });
 
@@ -1055,8 +1252,37 @@ function renderLessonWorkspace(main) {
   }
 
   bindCopyTriggers(main);
+  if (typeof vkMount === "function") vkMount(main);
+  bindRailTerms(main, les.id);
   updateReadingSpy();
 }
+
+/* The right rail's "Key words" card repeats the inline jargon buster, so it stays hidden while that buster is on
+   screen (or still below) and fades in once the learner has scrolled past it. */
+const RAIL_TERMS_SHOWN = {};
+let RAIL_IO = null;
+function bindRailTerms(main, lessonId) {
+  if (RAIL_IO) { RAIL_IO.disconnect(); RAIL_IO = null; }
+  const card = main.querySelector(".rail-terms[data-after-terms]");
+  if (!card) return;
+  const terms = main.querySelector(".vl-flow .vk-terms");
+  if (!terms || typeof IntersectionObserver !== "function") { card.classList.remove("is-waiting"); return; }
+  RAIL_IO = new IntersectionObserver(entries => {
+    const en = entries[entries.length - 1];
+    const show = !en.isIntersecting && en.boundingClientRect.bottom < 0;
+    RAIL_TERMS_SHOWN[lessonId] = show;
+    card.classList.toggle("is-waiting", !show);
+  });
+  RAIL_IO.observe(terms);
+}
+
+/* Hidden Visual Kit gallery (#view=kit): one sample of every Visual kind, for content writers and reviewers */
+function renderKitWorkspace(main) {
+  main.innerHTML = `<div class="wide-stage">${typeof vkRenderGallery === "function" ? vkRenderGallery() : `<p>Visual kit is not loaded.</p>`}</div>`;
+  bindCopyTriggers(main);
+  if (typeof vkMount === "function") vkMount(main);
+}
+
 
 const COURSE_PHASES = [
   { id: "all", num: "ALL", title: "Full Path", sub: "All 10 Modules", mods: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
@@ -1501,6 +1727,7 @@ function renderOverviewWorkspace(main) {
               <span class="ghost-num" aria-hidden="true">${String(mod.num).padStart(2, "0")}</span>
               <button type="button" class="bento-mod-thumb ov-open-btn" data-les="${nextModLes.id}" aria-label="Open Module ${mod.num}: ${escAttr(mod.title)}">
                 <img src="./visuals/m${mod.num}.jpg" alt="Visual overview of Module ${mod.num}: ${escAttr(mod.title)}" loading="lazy" onerror="this.closest('button').style.display='none'">
+                ${THUMB_RETITLE[mod.num] ? `<span class="bento-thumb-retitle" aria-hidden="true"><span>${escHtml(THUMB_RETITLE[mod.num])}</span></span>` : ""}
               </button>
               <div class="bento-mod-top">
                 <div class="bento-mod-meta">
@@ -1927,17 +2154,58 @@ function initScrollReveals() {
   });
 }
 
+/* The address bar follows the page: #lesson=1.3 or #view=overview (theme= is applied once and then dropped, so a
+   stale theme in a bookmark never overrides the learner's own toggle). Lesson changes push a history entry so
+   Back steps between lessons; everything else replaces the current entry. */
+let URL_PUSH_NEXT = false;
+let URL_LAST_HASH = null;
+function currentHash() {
+  return STATE.view === "lesson" ? `#lesson=${STATE.lessonKey}` : `#view=${STATE.view || "overview"}`;
+}
+function syncUrlHash() {
+  const push = URL_PUSH_NEXT;
+  URL_PUSH_NEXT = false;
+  if (typeof window === "undefined" || !window.history || typeof window.history.replaceState !== "function") return;
+  const want = currentHash();
+  URL_LAST_HASH = want;
+  if (window.location.hash === want) return;
+  try {
+    if (push && window.location.hash) window.history.pushState(null, "", want);
+    else window.history.replaceState(null, "", want);
+  } catch (_) { /* some file:// setups refuse history writes; the page still works */ }
+}
+
 function renderAll() {
   resetCopyStore();
+  if (typeof vkEnterLesson === "function") vkEnterLesson(STATE.view === "lesson" ? STATE.lessonKey : "");
   renderChromeAndSidebar();
   const main = document.getElementById("mainWorkspace");
   if (STATE.view === "lesson") renderLessonWorkspace(main);
   else if (STATE.view === "overview") renderOverviewWorkspace(main);
   else if (STATE.view === "interview") renderInterviewWorkspace(main);
   else if (STATE.view === "reference") renderReferenceWorkspace(main);
+  else if (STATE.view === "kit") renderKitWorkspace(main);
   initScrollReveals();
   updateReadingSpy();
+  syncUrlHash();
+  if (!renderAll.baseTitle) renderAll.baseTitle = document.title || "Claude AI Studio";
+  const curLes = STATE.view === "lesson" ? FLAT_LESSONS.find(x => x.key === STATE.lessonKey) : null;
+  document.title = curLes && curLes.les ? `${curLes.les.id} ${curLes.les.title} · Claude AI Studio` : renderAll.baseTitle;
 }
+
+/* Skip link: jump past the header and sidebar to the page heading without touching the #lesson=… hash. */
+(function bindSkipLink() {
+  const skip = typeof document.querySelector === "function" ? document.querySelector(".skip-link") : null;
+  if (!skip) return;
+  skip.addEventListener("click", e => {
+    e.preventDefault();
+    const main = document.getElementById("mainWorkspace");
+    const target = (main && main.querySelector("h1")) || main;
+    if (!target) return;
+    if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+    target.focus();
+  });
+})();
 
 /* Global Topbar, Sidebar Backdrop, Search & Profile Dialog Bindings */
 document.getElementById("sidebarToggleBtn").onclick = () => {
@@ -1952,6 +2220,22 @@ document.getElementById("sidebarToggleBtn").onclick = () => {
   }
 };
 
+/* In-page jumps (lesson map pills, right-rail map, section stepper) scroll without touching location.hash, so the
+   #lesson=… deep link stays shareable and Back does not trigger a re-render. */
+if (typeof document.addEventListener === "function") document.addEventListener("click", e => {
+  const a = e.target && e.target.closest ? e.target.closest(".vl-map-pill, .toc-list a, .stepper-pill") : null;
+  if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button > 0) return;
+  const href = a.getAttribute("href") || "";
+  if (!href.startsWith("#") || href.includes("=")) return;
+  const target = document.getElementById(href.slice(1));
+  if (!target) return;
+  e.preventDefault();
+  const reduce = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  target.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+  if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+  target.focus({ preventScroll: true });
+});
+
 document.getElementById("sidebarBackdrop").onclick = () => {
   document.getElementById("lmsLayout").classList.remove("mobile-sidebar-open");
 };
@@ -1960,6 +2244,7 @@ document.getElementById("brandHomeLink").onclick = e => {
   e.preventDefault();
   STATE.view = "overview";
   persistState();
+  URL_PUSH_NEXT = true;
   renderAll();
 };
 
@@ -1967,6 +2252,8 @@ document.querySelectorAll(".topnav-link").forEach(btn => {
   btn.onclick = () => {
     STATE.view = btn.dataset.view;
     persistState();
+    document.getElementById("lmsLayout").classList.remove("mobile-sidebar-open");
+    URL_PUSH_NEXT = true;
     renderAll();
     if (typeof window.scrollTo === "function") window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -2016,12 +2303,23 @@ const searchModal = document.getElementById("searchModal");
 function renderGlobalSearchResults(qRaw) {
   const box = document.getElementById("globalSearchResults");
   const q = String(qRaw || "").trim().toLowerCase();
-  const lessonHits = FLAT_LESSONS.filter(x =>
-    !q ||
-    x.les.title.toLowerCase().includes(q) ||
-    x.les.lead.toLowerCase().includes(q) ||
-    x.mod.title.toLowerCase().includes(q)
-  ).slice(0, 8);
+  // visual-first lessons are searchable by goal, idea titles / headlines and jargon terms too
+  const vlHit = x => {
+    const vl = typeof VISUAL_LESSONS !== "undefined" && VISUAL_LESSONS ? VISUAL_LESSONS[x.les.id] : null;
+    if (!vl || !q) return "";
+    const bits = [
+      ...(Array.isArray(vl.terms) ? vl.terms : []).filter(t => t && t.term).map(t => [`Key word: ${t.term}`, `${t.term} ${t.plain || ""}`]),
+      ...(Array.isArray(vl.concepts) ? vl.concepts : []).filter(Boolean).map((c, i) => [`Idea ${i + 1}: ${c.title || ""}`, `${c.title || ""} ${c.headline || ""}`]),
+      ["Goal", String(vl.goal || "")]
+    ];
+    const hit = bits.find(([, text]) => text.toLowerCase().includes(q));
+    return hit ? hit[0] : "";
+  };
+  const lessonHits = FLAT_LESSONS.map(x => ({ ...x, why: "" })).filter(x => {
+    if (!q || x.les.title.toLowerCase().includes(q) || x.les.lead.toLowerCase().includes(q) || x.mod.title.toLowerCase().includes(q)) return true;
+    x.why = vlHit(x);
+    return !!x.why;
+  }).slice(0, 8);
   const glossHits = q
     ? COURSE_GLOSSARY.filter(g => g.term.toLowerCase().includes(q) || g.def.toLowerCase().includes(q)).slice(0, 5)
     : [];
@@ -2029,7 +2327,7 @@ function renderGlobalSearchResults(qRaw) {
   box.innerHTML = [
     ...lessonHits.map(x => `
       <button type="button" class="radio-opt gs-les" data-les="${x.key}" style="margin:0;justify-content:space-between;align-items:center">
-        <span><strong>Lesson ${escHtml(x.les.id)}: ${escHtml(x.les.title)}</strong><br><span style="font-size:0.78rem;color:var(--ink-muted)">Module ${x.mod.num} · ${escHtml(x.les.type)}</span></span>
+        <span><strong>Lesson ${escHtml(x.les.id)}: ${escHtml(x.les.title)}</strong><br><span style="font-size:0.78rem;color:var(--ink-muted)">Module ${x.mod.num} · ${escHtml(x.les.type)}${x.why ? ` · ${fmtInline(x.why)}` : ""}</span></span>
         <span class="tag-subtle">${escHtml(x.les.duration)}</span>
       </button>`),
     ...glossHits.map(g => `
@@ -2203,6 +2501,39 @@ function startActiveTimeLogger() {
     if (TICK_COUNTER % 15 === 0) persistState();
     if (TICK_COUNTER % 45 === 0 && ROOM.roomCode) syncWithCloud(true, true);
   }, 1000);
+}
+
+/* Deep links: #lesson=1.1 · #view=overview|interview|reference|kit · #theme=light|dark
+   (used for sharing a lesson and by tools/shoot.mjs for automated screenshots) */
+function applyDeepLink() {
+  try {
+    const raw = String(window.location.hash || "").replace(/^#/, "");
+    if (!/(^|&)(lesson|view|theme)=/.test(raw)) return false;
+    const p = new URLSearchParams(raw);
+    const les = p.get("lesson");
+    const view = p.get("view");
+    const th = p.get("theme");
+    if (les && FLAT_LESSONS.some(x => x.key === les)) {
+      STATE.view = "lesson";
+      STATE.lessonKey = les;
+      const entry = FLAT_LESSONS.find(x => x.key === les);
+      if (entry) openOnlyModule(entry.mod.id);
+    } else if (["overview", "interview", "reference", "kit"].includes(view)) {
+      STATE.view = view;
+    }
+    if (th === "light" || th === "dark") STATE.theme = th;
+    return true;
+  } catch (_) { return false; }
+}
+applyDeepLink();
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  // Back / Forward and hand-edited links: re-apply only when the hash differs from what the page last wrote
+  const onNav = () => {
+    if (window.location.hash === URL_LAST_HASH) return;
+    if (applyDeepLink()) { persistState(); syncThemeUI(); renderAll(); }
+  };
+  window.addEventListener("hashchange", onNav);
+  window.addEventListener("popstate", onNav);
 }
 
 renderAll();

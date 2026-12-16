@@ -77,7 +77,7 @@ enriched_chunk = f"[Context: {doc_title}, {fiscal_quarter}, {section}] {raw_chun
     answerIdx: 1,
     testing: "Inference KV-cache awareness and production cost optimization.",
     pitfall: "Injecting per-request timestamps, user names, or dynamic state above large static instructions and tool schemas.",
-    modelAnswer: "Prompt Caching reuses precomputed KV attention tensors only when the leading token prefix matches byte-for-byte. Putting a changing timestamp at line 1 busts the cache for all 18,000 tokens below it. Move all invariant blocks (`Tool Schemas -> System Rules -> 18k Warehouse Schema -> Few-Shot Examples`) to a fixed cached prefix with `cache_control`, and pass dynamic user metadata and timestamps in the final user message—cutting cached input cost by up to 90% and latency by up to 75%.",
+    modelAnswer: "Prompt Caching reuses precomputed KV attention tensors only when the leading token prefix matches byte-for-byte. Putting a changing timestamp at line 1 busts the cache for all 18,000 tokens below it. Move all invariant blocks (`Tool Schemas -> System Rules -> 18k Warehouse Schema -> Few-Shot Examples`) to a fixed cached prefix with `cache_control`, and pass dynamic user metadata and timestamps in the final user message—cutting cached input cost by up to 90-95% (cache reads cost 0.05x-0.1x of normal input, depending on the model) and latency by up to 75%.",
     code: `# Optimal Prefix Ordering (Static -> Dynamic):
 # [1. Tools] -> [2. System Rules + 18k Schema (CACHED)] -> [3. Dynamic User Turn + Date]`
   },
@@ -231,13 +231,13 @@ assert len(merged) == len(orders) and np.isclose(merged["rev"].sum(), orders["re
     warmupQ: "Choose the accurate architectural mapping:",
     options: [
       "Put every rule, script, and safety check inside a 3,000-line CLAUDE.md.",
-      "Lean team facts -> CLAUDE.md; personal paths -> CLAUDE.local.md; on-demand playbooks + zero-RAM CLI scripts -> 3-Tier SKILL.md; fail-closed mechanical checks -> exit-2 Hooks; isolated reviews -> Subagents; dead-end rollback -> /rewind.",
+      "Lean team facts -> CLAUDE.md; personal paths -> CLAUDE.local.md; on-demand playbooks + scripts whose code never enters context -> 3-Tier SKILL.md; fail-closed mechanical checks -> exit-2 Hooks; isolated reviews -> Subagents; dead-end rollback -> /rewind.",
       "Hooks are only for documentation comments."
     ],
     answerIdx: 1,
     testing: "Practical command of Claude Code context budgets, determinism, and session steering.",
     pitfall: "Bloating `CLAUDE.md` with rare procedures or trusting prompt prose for critical file protection.",
-    modelAnswer: "Route by context cost and determinism: `./CLAUDE.md` (~35 lines) holds universal team invariants while gitignored `./CLAUDE.local.md` holds personal DB paths. Repeatable procedures go in `.claude/skills/<name>/SKILL.md` so Tier-1 loads only ~50 tokens at boot and Tier-3 helper scripts execute outside context RAM. Non-negotiable guardrails go in `.claude/settings.json` Hooks (`PreToolUse` on `Edit|Write|Bash` and `Stop` pytest gates using `exit 2` + `stderr` + `stop_hook_active`). Unbiased reviews run in isolated Subagents, and dead-end explorations are rolled back cleanly via `Esc+Esc` (`/rewind`).",
+    modelAnswer: "Route by context cost and determinism: `./CLAUDE.md` (~35 lines) holds universal team invariants while gitignored `./CLAUDE.local.md` holds personal DB paths. Repeatable procedures go in `.claude/skills/<name>/SKILL.md` so Tier-1 loads only ~50 tokens at boot and Tier-3 helper scripts execute outside the context window. Non-negotiable guardrails go in `.claude/settings.json` Hooks (`PreToolUse` on `Edit|Write|Bash` and `Stop` pytest gates using `exit 2` + `stderr` + `stop_hook_active`). Unbiased reviews run in isolated Subagents, and dead-end explorations are rolled back cleanly via `Esc+Esc` (`/rewind`).",
     code: `# Context & Determinism Routing:
 # Always-true rule (<40 lines) -> ./CLAUDE.md (+ ./CLAUDE.local.md)
 # On-demand SOP + CLI scripts  -> .claude/skills/<name>/SKILL.md
@@ -258,7 +258,7 @@ assert len(merged) == len(orders) and np.isclose(merged["rev"].sum(), orders["re
     answerIdx: 1,
     testing: "Complete MCP architectural literacy beyond basic tool wrappers.",
     pitfall: "Registering team servers in `--scope local` (`~/.claude.json`) or hardcoding DB passwords in `.mcp.json`.",
-    modelAnswer: "MCP exposes three primitives: `Tools` (executable functions like `query_readonly_sql`), `Resources` (passive URI-addressed context like `warehouse://schemas/certified_kpis`), and `Prompts` (reusable server templates like `/kpi_triage`). Test servers with MCP Inspector and register them using `claude mcp add --scope project` to write a git-shared `.mcp.json` referencing `${READONLY_DB_URL}` environment variables—while keeping connected servers minimal so idle tool schemas don't bloat context.",
+    modelAnswer: "MCP exposes three primitives: `Tools` (executable functions like `run_readonly_sql`), `Resources` (passive URI-addressed context like `warehouse://kpis`), and `Prompts` (reusable server templates like `/warehouse:kpi_drop_triage`). Test servers with MCP Inspector and register them using `claude mcp add --scope project` to write a git-shared `.mcp.json` referencing `${READONLY_DB_URL}` environment variables—while keeping connected servers minimal so idle tool schemas don't bloat context.",
     code: `claude mcp add --transport stdio --scope project warehouse \\
   -- uvx mcp-server-duckdb --db-path warehouse/analytics.duckdb --readonly`
   },
@@ -329,14 +329,14 @@ assert len(merged) == len(orders) and np.isclose(merged["rev"].sum(), orders["re
     question: "In a role centered on SQL, Excel, and Tableau (no CLI engineering), how do you use Claude safely—and what silent grain bugs do you check in Excel and Tableau?",
     warmupQ: "Which Excel & Tableau trap pair is critical to verify?",
     options: [
-      "Excel `XLOOKUP` silently dropping 2nd/3rd partial refunds on 1-to-many keys (use `SUMIFS` + `SUBTOTAL(109)`), and Tableau visuals fanning out order revenue without `{ FIXED [order_id] }` LOD locks.",
+      "Excel `XLOOKUP` silently dropping 2nd/3rd partial refunds on 1-to-many keys (use `SUMIFS` + `SUBTOTAL(109)`), and Tableau visuals fanning out order revenue without `{ FIXED [order_id] : MIN([order_revenue]) }` LOD locks.",
       "Font choices on chart titles.",
       "Excel sheet tab colors."
     ],
     answerIdx: 0,
     testing: "Real-world spreadsheet/BI craftsmanship and confident ownership of AI-assisted workflows.",
     pitfall: "Claiming AI does your analysis automatically or overlooking 1-to-many grain bugs outside SQL.",
-    modelAnswer: "I structure my workflow around Framing -> Speed -> System. I own business framing—locking schemas and KPI exclusions inside a `claude.ai` Project with XML tags. Claude accelerates SQL CTEs, unstructured text categorization, and complex formulas 3x. Then I enforce verification across every tool: in SQL, cardinality checks and calendar spines; in Excel, using `SUMIFS` rather than `XLOOKUP` on 1-to-many rows plus `SUBTOTAL(109)` and a `$0.00` `Reconcile_Check` tab; and in Tableau, `{ FIXED [order_id] }` LOD expressions so multi-item joins never inflate executive KPI cards.",
+    modelAnswer: "I structure my workflow around Framing -> Speed -> System. I own business framing—locking schemas and KPI exclusions inside a `claude.ai` Project with XML tags. Claude accelerates SQL CTEs, unstructured text categorization, and complex formulas 3x. Then I enforce verification across every tool: in SQL, cardinality checks and calendar spines; in Excel, using `SUMIFS` rather than `XLOOKUP` on 1-to-many rows plus `SUBTOTAL(109)` and a `$0.00` `Reconcile_Check` tab; and in Tableau, `{ FIXED [order_id] : MIN([order_revenue]) }` LOD expressions so multi-item joins never inflate executive KPI cards.",
     code: `/* Excel Reconcile Gate: */ =ROUND(SUM(Summary!B2:B13) - SUBTOTAL(109, Raw_Orders!F2:F50000), 2)
 /* Tableau Grain Lock:   */ { FIXED [order_id] : MIN([net_order_revenue_usd]) }`
   },
@@ -419,7 +419,7 @@ def canonical_org(name: str) -> str:
     ],
     answerIdx: 0,
     testing: "BI Copilot governance and Anthropic's agent tool ergonomics principles.",
-    pitfall: "Allowing `AVG(precomputed_ratio)` across unequal group sizes or returning unbounded query results into LLM RAM.",
+    pitfall: "Allowing `AVG(precomputed_ratio)` across unequal group sizes or returning unbounded query results into the context window.",
     modelAnswer: "Two architectural fixes: On the metric side, raw tables tempt BI Copilots to run `AVG(daily_conv_rate)`, weighting a 20-session Sunday equal to a 100,000-session Monday—so lock certified ratio formulas (`SUM(numerator) / NULLIF(SUM(denominator), 0)`) inside the Semantic Layer. On the MCP tool side, enforce hard output caps (`LIMIT 100` rows + a metadata line `'Showing 100 of 48,200 rows; aggregate in SQL'`), document exact ISO date formats in parameter docstrings, and return valid column names inside error messages so the agent self-corrects in one turn.",
     code: `# Agent-Ergonomic Tool Output Guard:
 df = con.execute(sql).fetchdf()
@@ -452,13 +452,13 @@ const STARTER_TEMPLATES = [
 - Pre-aggregate 1-to-many child CTEs before joining; check COUNT(*) vs COUNT(DISTINCT key).
 - Anchor all time-series and LAG() retention metrics to a continuous calendar spine.
 - Check Sample Ratio Mismatch (chisquare p >= 0.001) before evaluating any A/B test.
-- Write baseline totals to reports/checkpoint.md before running directed /compact.`
+- Write baseline totals to reports/facts.md before running directed /compact.`
   },
   {
     id: "st-skill-audit",
     filename: ".claude/skills/data-audit/SKILL.md",
     category: "3-Tier Progressive Skill",
-    summary: "Costs ~50 tokens at startup; loads full checklist on match; runs Tier-3 profiling scripts via CLI outside context RAM.",
+    summary: "Costs ~50 tokens at startup; loads full checklist on match; runs Tier-3 profiling scripts via CLI outside the context window.",
     code: `---
 name: data-audit
 description: Profiles datasets, checks primary-key cardinality, prevents join fan-out and sparse-date gaps, checks A/B SRM, and verifies $0.00 baseline reconciliation. Use when inspecting, cleaning, analyzing, or validating CSV, Parquet, or SQL tables.
@@ -471,7 +471,7 @@ Target dataset or view: **$ARGUMENTS**
 
 ## Step 1: Tier-3 Read-Only Profile (Zero Script-Code Context Tax)
 - Execute \`python3 .claude/skills/data-audit/scripts/profile_table.py "$ARGUMENTS"\` (or query row count, types, date bounds, null %, and PK duplicates).
-- Save exact unjoined baseline row count and revenue total to \`reports/checkpoint.md\`.
+- Save exact unjoined baseline row count and revenue total to \`reports/facts.md\`.
 
 ## Step 2: Grain-Safe Transformation
 - Collapse 1-to-many child tables inside CTEs using \`GROUP BY\` or ANSI \`ROW_NUMBER() OVER (PARTITION BY ...)\`.
@@ -631,7 +631,7 @@ metrics:
 
 const COURSE_GLOSSARY = [
   { term: "Token", cat: "LLM Core", def: "Sub-word chunk (~0.75 English words; numbers and CSV commas fracture into multiple tokens) processed by a language model.", analogy: "Billing and memory measured by syllable rather than word—raw CSV dumps exhaust memory rapidly.", modIdx: 0 },
-  { term: "Prompt Caching (KV-Cache)", cat: "Economics", def: "Reusing precomputed attention tensors across identical leading prompt prefixes to cut input token costs by up to 90% and latency by up to 75%.", analogy: "Keeping your textbook open to Chapter 4 on your desk instead of re-reading Chapters 1–4 from scratch before every question.", modIdx: 0 },
+  { term: "Prompt Caching (KV-Cache)", cat: "Economics", def: "Reusing precomputed attention tensors across identical leading prompt prefixes to cut input token costs by up to 90-95% (cache reads cost 0.05x-0.1x of normal input, depending on the model) and latency by up to 75%.", analogy: "Keeping your textbook open to Chapter 4 on your desk instead of re-reading Chapters 1–4 from scratch before every question.", modIdx: 0 },
   { term: "Extended Thinking", cat: "LLM Core", def: "Dedicated internal reasoning tokens Claude spends planning edge cases and multi-step logic prior to emitting tool calls or visible text.", analogy: "Working through edge cases on scratch paper before writing the final spreadsheet formula.", modIdx: 0 },
   { term: "4D Fluency Framework", cat: "Strategy", def: "Anthropic's operational model: Delegation (who owns what), Description (clear context), Discernment (critical audit), and Diligence (governance).", analogy: "A pilot's pre-flight, autopilot monitoring, and manual landing checklist.", modIdx: 0 },
   { term: "Context Rot", cat: "Context", def: "Degradation in recall and instruction adherence when a context window is stuffed with noisy, irrelevant history or files.", analogy: "Burying a 1-page contract clause inside a 600-page binder of unrelated memos.", modIdx: 1 },
@@ -645,13 +645,13 @@ const COURSE_GLOSSARY = [
   { term: "Join Fan-Out", cat: "SQL & BI", def: "Row multiplication when joining a parent table to an unaggregated 1-to-many child table, inflating `SUM()` metrics.", analogy: "Copying a $100 receipt total onto 3 item lines and summing the column to $300.", modIdx: 3 },
   { term: "Calendar Spine", cat: "SQL & BI", def: "Continuous sequence of dates/months left-joined against sparse events with `COALESCE(val, 0)` so zero-activity periods stay intact for `LAG()`.", analogy: "Pre-filling all 12 months in column A of Excel before running SUMIFS.", modIdx: 3 },
   { term: "SARGability & Partition Pruning", cat: "SQL Performance", def: "Writing direct range predicates (`ts >= '2026-01-01'`) rather than wrapping columns in functions (`YEAR(ts) = 2026`) so warehouses skip unneeded storage blocks.", analogy: "Going straight to the 2026 filing cabinet instead of opening every folder since 2015.", modIdx: 3 },
-  { term: "LOD ({ FIXED }) / SUMIFS", cat: "Excel & BI", def: "Tableau Level-of-Detail expressions and Excel `SUMIFS` formulas that lock metric aggregation to clean parent grain.", analogy: "Ensuring an order's value is counted once even when sliced by multi-item categories.", modIdx: 3 },
+  { term: "Tableau FIXED LOD / SUMIFS", cat: "Excel & BI", def: "Tableau Level-of-Detail expressions such as `{ FIXED [order_id] : MIN([order_revenue]) }` and Excel `SUMIFS` formulas that lock metric aggregation to clean parent grain.", analogy: "Ensuring an order's value is counted once even when sliced by multi-item categories.", modIdx: 3 },
   { term: "Simpson's Paradox", cat: "Statistics", def: "When every underlying segment moves in one direction (e.g. down -0.1%) while the blended total moves opposite (+1.7%) due to denominator volume shifts.", analogy: "Blended batting average rising only because 95% of this week's pitches came from rookies.", modIdx: 3 },
   { term: "Sample Ratio Mismatch (SRM)", cat: "Experimentation", def: "Statistically significant deviation from planned A/B traffic split (e.g. 52.3% vs 47.7% on 50/50, chi-square `p < 0.001`), proving assignment/logging bias.", analogy: "Discovering one side of a clinical trial dropped patients whenever they had a side effect.", modIdx: 4 },
   { term: "Synthetic Twin Data", cat: "Privacy", def: "Generated fake datasets mirroring production schemas, distributions, and edge cases while containing zero real customer PII.", analogy: "Crash-test dummies built to exact human dimensions so real passengers aren't put at risk.", modIdx: 4 },
   { term: "Rewind Checkpoints (/rewind)", cat: "Claude Code", def: "Rolling back native file edits, conversation turns, or both (`Esc+Esc`) when an agent exploration hits a dead end.", analogy: "Using Undo back to a clean save point instead of painting over wet smeared paint.", modIdx: 5 },
   { term: "4-Tier CLAUDE.md", cat: "Claude Code", def: "Global (`~/.claude/`), Team git-shared (`./CLAUDE.md`), Personal gitignored (`./CLAUDE.local.md`), and lazy subdirectory `CLAUDE.md` files.", analogy: "Company policy manual + team playbook + your personal desk sticky note + room-specific instructions.", modIdx: 5 },
-  { term: "3-Tier Progressive Skills", cat: "Claude Code", def: "1) ~50-token YAML label at boot, 2) `SKILL.md` body on match, 3) bundled `scripts/` executing via CLI with zero script code entering context RAM.", analogy: "An index card on your desk that points to a binder and a pre-built calculator macro.", modIdx: 5 },
+  { term: "3-Tier Progressive Skills", cat: "Claude Code", def: "1) ~50-token YAML label at boot, 2) `SKILL.md` body on match, 3) bundled `scripts/` executing via CLI with no script code entering the context window.", analogy: "An index card on your desk that points to a binder and a pre-built calculator macro.", modIdx: 5 },
   { term: "Fail-Closed Hooks (exit 2)", cat: "Claude Code", def: "Deterministic lifecycle scripts (`PreToolUse`, `PostToolUse`, `Stop`) where `exit 2` + `stderr` blocks actions or halts completion and injects feedback to Claude.", analogy: "Spreadsheet cell protection locks + mandatory balance-check gates before saving.", modIdx: 6 },
   { term: "MCP (Tools, Resources, Prompts)", cat: "Protocols", def: "Model Context Protocol's three primitives: model-invoked Tools, URI-addressed context Resources, and server-defined Prompt templates.", analogy: "A standardized USB-C dock carrying actions, read-only reference manuals, and workflow shortcuts.", modIdx: 6 },
   { term: "Subagents & Plugins", cat: "Claude Code", def: "Subagents run subtasks in isolated context windows; Plugins bundle Skills, Hooks, Subagents, and MCP configs for 1-command team installation.", analogy: "Delegating an audit to an independent coworker, and sharing your team's starter toolkit in one zip.", modIdx: 6 },
